@@ -2,7 +2,7 @@
 
 import { AlertTriangle, CheckCircle2, Clock, Printer } from "lucide-react";
 import Link from "next/link";
-import { formatIban } from "@/lib/qr-platba";
+import { formatAccount } from "@/lib/qr-platba";
 import { formatCzk } from "@/lib/time";
 import { btn } from "../ui";
 import type { CreateSaleResult } from "./actions";
@@ -92,7 +92,7 @@ export function SaleResult({
           dangerouslySetInnerHTML={{ __html: qr.svg }}
         />
         <div className="space-y-0.5 text-xs text-zinc-500">
-          <div className="font-mono">{formatIban(qr.iban)}</div>
+          <div>Účet {formatAccount(qr.iban)}</div>
           {qr.vs && <div>VS {qr.vs}</div>}
         </div>
       </div>

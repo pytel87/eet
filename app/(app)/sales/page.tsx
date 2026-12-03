@@ -5,7 +5,7 @@ import { resolveFilter } from "@/lib/sales-filter";
 import { listSales, salesTotals } from "@/lib/server/sales";
 import { requireUser } from "@/lib/server/session";
 import { formatCzk, formatDay, formatPragueDisplay } from "@/lib/time";
-import { EnvBadge, PAYMENT_LABEL, PageHeader, REFUND_LABEL, Stat, StatusBadge, StornoBadge, btn, input } from "../../ui";
+import { EnvBadge, PAYMENT_LABEL, PageHeader, REFUND_LABEL, Select, Stat, StatusBadge, StornoBadge, btn, input } from "../../ui";
 
 export const metadata: Metadata = { title: "Tržby" };
 
@@ -73,13 +73,13 @@ export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
           <input type="hidden" name="range" value="custom" />
           <input className={`${input} sm:w-40!`} type="date" name="from" defaultValue={f.fromDay} aria-label="Od" />
           <input className={`${input} sm:w-40!`} type="date" name="to" defaultValue={f.toDay} aria-label="Do" />
-          <select className={`${input} sm:w-44!`} name="status" defaultValue={f.status ?? ""} aria-label="Stav">
+          <Select className="sm:w-48" name="status" defaultValue={f.status ?? ""} aria-label="Stav">
             {STATUS_OPTIONS.map(([v, l]) => (
               <option key={v} value={v}>
                 {l}
               </option>
             ))}
-          </select>
+          </Select>
           <button className={btn.secondary}>Filtrovat</button>
         </form>
       </div>

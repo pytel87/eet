@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useState, useTransition } from "react";
-import { Card, Field, SettingsSection, btn, input } from "../../ui";
+import { Card, Field, Select, SettingsSection, btn, input } from "../../ui";
 import { saveSettingsAction, testConnectionAction, uploadCertificateAction, type FormState } from "../actions";
 
 function Result({ state }: { state: FormState }) {
@@ -42,12 +42,12 @@ export function SettingsForm({ profile, productionAllowed }: { profile: Profile;
             label="Prostředí"
             hint={productionAllowed ? "Testovací prostředí nic neeviduje naostro." : "Produkce je v tomto nasazení zatím vypnutá."}
           >
-            <select className={`${input} sm:w-80!`} name="environment" defaultValue={profile.environment}>
+            <Select className="sm:w-80" name="environment" defaultValue={profile.environment}>
               <option value="playground">Testovací (Playground)</option>
               <option value="production" disabled={!productionAllowed}>
                 Produkce
               </option>
-            </select>
+            </Select>
           </Field>
         </Card>
       </SettingsSection>

@@ -50,6 +50,16 @@ export function formatIban(iban: string): string {
   return iban.replace(/(.{4})/g, "$1 ").trim();
 }
 
+/** Czech IBAN → domestic format "19-2000145399/0800"; other IBANs are shown grouped. */
+export function formatAccount(iban: string): string {
+  const v = iban.replace(/\s+/g, "").toUpperCase();
+  if (!/^CZ\d{22}$/.test(v)) return formatIban(v);
+  const bank = v.slice(4, 8);
+  const prefix = v.slice(8, 14).replace(/^0+/, "");
+  const number = v.slice(14).replace(/^0+/, "");
+  return `${prefix ? `${prefix}-` : ""}${number}/${bank}`;
+}
+
 const clean = (s: string, max: number) =>
   s
     .normalize("NFD")

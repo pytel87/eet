@@ -3,6 +3,7 @@
 :root {
   --background: #f7f7f8;
   --foreground: #16181d;
+  color-scheme: light;
 }
 
 @theme inline {
@@ -16,6 +17,8 @@
   :root {
     --background: #0e1014;
     --foreground: #e8eaee;
+    /* native date pickers, file inputs and scrollbars render for dark backgrounds */
+    color-scheme: dark;
   }
 }
 
@@ -26,6 +29,12 @@ body {
 }
 
 @media print {
+  :root {
+    color-scheme: light;
+  }
+  @page {
+    margin: 10mm;
+  }
   body {
     background: white;
     color: black;

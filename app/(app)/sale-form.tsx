@@ -1,8 +1,8 @@
 "use client";
 
-import { Banknote, Minus, Plus, QrCode, Search, Trash2, UserRound, X } from "lucide-react";
+import { Banknote, Minus, Plus, QrCode, Trash2, UserRound, X } from "lucide-react";
 import Link from "next/link";
-import { useMemo, useRef, useState, useTransition } from "react";
+import { useState, useTransition } from "react";
 import { formatHalere, parseCzkInput } from "@/lib/money";
 import { btn, input } from "../ui";
 import { createSaleAction, type CreateSaleResult } from "./actions";
@@ -28,7 +28,6 @@ export function SaleForm({
 }) {
   const [lines, setLines] = useState<Line[]>([]);
   const [method, setMethod] = useState<Method>("cash");
-  const [query, setQuery] = useState("");
   const [customName, setCustomName] = useState("");
   const [customPrice, setCustomPrice] = useState("");
   const [customError, setCustomError] = useState<string | null>(null);
@@ -36,13 +35,8 @@ export function SaleForm({
   const [showCustomer, setShowCustomer] = useState(false);
   const [result, setResult] = useState<CreateSaleResult | null>(null);
   const [pending, startTransition] = useTransition();
-  const searchRef = useRef<HTMLInputElement>(null);
 
   const total = lines.reduce((s, l) => s + l.unitPriceHalere * l.qty, 0);
-  const filtered = useMemo(() => {
-    const q = query.trim().toLocaleLowerCase("cs");
-    return q ? services.filter((s) => s.name.toLocaleLowerCase("cs").includes(q)) : services;
-  }, [services, query]);
   const qrBlocked = method === "qr" && !hasBankAccount;
 
   function addService(s: Service) {
@@ -88,10 +82,8 @@ export function SaleForm({
     setLines([]);
     setMethod("cash");
     setResult(null);
-    setQuery("");
     setCustomer({ name: "", id: "" });
     setShowCustomer(false);
-    setTimeout(() => searchRef.current?.focus(), 0);
   }
 
   if (result?.ok) return <SaleResult result={result} onNew={reset} />;
@@ -109,26 +101,6 @@ export function SaleForm({
               <p className="mt-1 text-sm text-violet-700 dark:text-violet-300">Testovací režim – tržby se neevidují naostro.</p>
             )}
           </div>
-          {services.length > 0 && (
-            <div className="relative w-full sm:w-72">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
-              <input
-                ref={searchRef}
-                autoFocus
-                className={`${input} pl-9`}
-                placeholder="Hledat službu… (Enter přidá)"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && filtered[0]) {
-                    addService(filtered[0]);
-                    setQuery("");
-                  }
-                  if (e.key === "Escape") setQuery("");
-                }}
-              />
-            </div>
-          )}
         </div>
 
         {services.length === 0 ? (
@@ -140,7 +112,7 @@ export function SaleForm({
           </div>
         ) : (
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
-            {filtered.map((s) => {
+            {services.map((s) => {
               const qty = lines.find((l) => l.serviceId === s.id)?.qty;
               return (
                 <button
@@ -163,7 +135,6 @@ export function SaleForm({
                 </button>
               );
             })}
-            {filtered.length === 0 && <p className="col-span-full text-sm text-zinc-500">Nic nenalezeno.</p>}
           </div>
         )}
 

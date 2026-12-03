@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { getProfile } from "@/lib/server/eet-service";
 import { getSale } from "@/lib/server/sales";
 import { requireUser } from "@/lib/server/session";
-import { formatIban } from "@/lib/qr-platba";
+import { formatAccount } from "@/lib/qr-platba";
 import { qrForSale } from "@/lib/server/qr";
 import { formatCzk, formatPragueDisplay } from "@/lib/time";
 import { PAYMENT_LABEL, REFUND_LABEL, btn } from "../../ui";
@@ -22,7 +22,7 @@ export default async function ReceiptPage({ params }: PageProps<"/receipt/[id]">
   const qr = await qrForSale(sale, profile);
 
   return (
-    <main className="mx-auto w-full max-w-sm px-4 py-8 print:max-w-none print:p-0">
+    <main className="mx-auto w-full max-w-sm px-4 py-8 print:w-[80mm] print:max-w-none print:p-0">
       <div className="no-print mb-4 flex gap-2">
         <Link href={`/sales/${sale.id}`} className={btn.secondary}>
           ← Zpět
@@ -90,7 +90,7 @@ export default async function ReceiptPage({ params }: PageProps<"/receipt/[id]">
           <section className="mt-3 border-t border-dashed border-zinc-400 pt-3 text-center">
             <div className="text-xs font-bold">QR platba</div>
             <div className="mx-auto my-2 h-40 w-40 [&>svg]:h-full [&>svg]:w-full" dangerouslySetInnerHTML={{ __html: qr.svg }} />
-            <div className="text-[11px]">{formatIban(qr.iban)}</div>
+            <div className="text-[11px]">Účet {formatAccount(qr.iban)}</div>
             {qr.vs && <div className="text-[11px]">VS {qr.vs}</div>}
           </section>
         )}

@@ -1,3 +1,4 @@
+import { ChevronDown } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 
 // Shared design primitives. Desktop-first layout, but every component also works at phone width.
@@ -141,6 +142,18 @@ export function SettingsSection({ title, description, children }: { title: strin
         <div className="mt-1 text-sm text-zinc-500">{description}</div>
       </div>
       <div className="min-w-0">{children}</div>
+    </div>
+  );
+}
+
+/** Native select with a consistent chevron (the browser's own one is spaced differently per OS/theme). */
+export function Select({ className = "", children, ...rest }: ComponentProps<"select">) {
+  return (
+    <div className={`relative ${className}`}>
+      <select className={`${input} appearance-none pr-9`} {...rest}>
+        {children}
+      </select>
+      <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
     </div>
   );
 }

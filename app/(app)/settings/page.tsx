@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { formatIban } from "@/lib/qr-platba";
+import { formatAccount } from "@/lib/qr-platba";
 import { getProfile, productionAllowed } from "@/lib/server/eet-service";
 import { lastTestSubmissions } from "@/lib/server/sales";
 import { requireUser } from "@/lib/server/session";
@@ -27,7 +27,7 @@ export default async function SettingsPage() {
           environment: profile?.environment ?? "playground",
           receiptHeader: profile?.receiptHeader ?? "",
           receiptShowPok: profile?.receiptShowPok ?? true,
-          bankAccount: profile?.bankIban ? formatIban(profile.bankIban) : "",
+          bankAccount: profile?.bankIban ? formatAccount(profile.bankIban) : "",
         }}
         productionAllowed={productionAllowed()}
       />

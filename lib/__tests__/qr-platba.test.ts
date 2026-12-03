@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatIban, isValidIban, normalizeAccount, spayd, variableSymbol } from "../qr-platba";
+import { formatAccount, formatIban, isValidIban, normalizeAccount, spayd, variableSymbol } from "../qr-platba";
 
 describe("QR Platba", () => {
   it.each([
@@ -19,6 +19,12 @@ describe("QR Platba", () => {
 
   it("formats an IBAN in groups of four", () => {
     expect(formatIban("CZ6508000000192000145399")).toBe("CZ65 0800 0000 1920 0014 5399");
+  });
+
+  it("shows a Czech IBAN in the domestic format", () => {
+    expect(formatAccount("CZ6508000000192000145399")).toBe("19-2000145399/0800");
+    expect(formatAccount("CZ7908000000002000145399")).toBe("2000145399/0800");
+    expect(formatAccount("SK3112000000198742637541")).toBe("SK31 1200 0000 1987 4263 7541");
   });
 
   it("builds a SPAYD string without diacritics or asterisks", () => {
