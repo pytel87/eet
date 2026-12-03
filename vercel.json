@@ -1,0 +1,11 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "regions": ["fra1"],
+  "schedules": {
+    "eet-retry": {
+      "schedule": "*/5 * * * *",
+      "path": "/api/cron/eet-retry",
+      "requestMethod": "GET"
+    }
+  }
+}
