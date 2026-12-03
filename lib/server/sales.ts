@@ -2,6 +2,7 @@ import "server-only";
 import { and, asc, desc, eq, gte, ilike, inArray, lt, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema, type Tx } from "@/db";
+import type { EetEnvironment } from "@/lib/eet";
 import { formatAmount, parseAmount } from "@/lib/eet";
 import { pragueYear } from "@/lib/time";
 
@@ -235,6 +236,16 @@ export async function createStorno(userId: string, originalId: string, input: St
       .for("update");
     if (!original) throw new SaleError("Tržba nenalezena.");
     if (original.stornoOfSaleId) throw new SaleError("Storno nelze stornovat.");
+    const [profile] = await tx
+      .select({ environment: eetProfiles.environment })
+      .from(eetProfiles)
+      .where(eq(eetProfiles.userId, userId));
+    if (profile && profile.environment !== original.eetEnvironment)
+      throw new SaleError(
+        original.eetEnvironment === "playground"
+          ? "Testovací tržbu nelze stornovat v produkčním režimu – nebyla skutečně zaevidována."
+          : "Produkční tržbu lze stornovat jen v produkčním režimu.",
+      );
     if (original.eetStatus === "failed_permanent")
       throw new SaleError("Tržba nebyla v EET zaevidována, není co stornovat.");
 
@@ -301,6 +312,8 @@ export interface SalesFilter {
   status?: SaleStatus;
   /** Matches receipt number or customer name/identification. */
   q?: string;
+  /** Only sales recorded in this EET environment; undefined = both. */
+  environment?: EetEnvironment;
 }
 
 function filterWhere(userId: string, f: SalesFilter) {
@@ -309,6 +322,7 @@ function filterWhere(userId: string, f: SalesFilter) {
     gte(sales.soldAt, f.from),
     lt(sales.soldAt, f.to),
     f.status ? eq(sales.eetStatus, f.status) : undefined,
+    f.environment ? eq(sales.eetEnvironment, f.environment) : undefined,
     f.q
       ? or(
           ilike(sales.receiptNo, `%${f.q}%`),
@@ -408,7 +422,7 @@ export async function getSubmission(userId: string, id: string) {
 }
 
 /** Sales that should have reached EET long ago (the law expects ≤ 48 h after a connection outage). */
-export async function overduePending(userId: string, olderThanHours = 24) {
+export async function overduePending(userId: string, environment?: EetEnvironment, olderThanHours = 24) {
   const [r] = await db
     .select({ n: sql<number>`count(*)::int`, oldest: sql<Date | null>`min(${sales.soldAt})` })
     .from(sales)
@@ -416,18 +430,84 @@ export async function overduePending(userId: string, olderThanHours = 24) {
       and(
         eq(sales.userId, userId),
         eq(sales.eetStatus, "pending"),
+        environment ? eq(sales.eetEnvironment, environment) : undefined,
         lt(sales.soldAt, sql`now() - make_interval(hours => ${olderThanHours})`),
       ),
     );
   return { count: r.n, oldest: r.oldest ? new Date(r.oldest) : null };
 }
 
-export async function failedCount(userId: string) {
+export async function failedCount(userId: string, environment?: EetEnvironment) {
   const [r] = await db
     .select({ n: sql<number>`count(*)::int` })
     .from(sales)
-    .where(and(eq(sales.userId, userId), eq(sales.eetStatus, "failed_permanent")));
+    .where(
+      and(
+        eq(sales.userId, userId),
+        eq(sales.eetStatus, "failed_permanent"),
+        environment ? eq(sales.eetEnvironment, environment) : undefined,
+      ),
+    );
   return r.n;
+}
+
+/** Number of the user's sales per EET environment. */
+export async function salesCountByEnvironment(userId: string) {
+  const rows = await db
+    .select({ environment: sales.eetEnvironment, n: sql<number>`count(*)::int` })
+    .from(sales)
+    .where(eq(sales.userId, userId))
+    .groupBy(sales.eetEnvironment);
+  const out = { playground: 0, production: 0 };
+  for (const r of rows) out[r.environment] = r.n;
+  return out;
+}
+
+/**
+ * Deletes all of the user's Playground (test) sales, their items and EET messages, and the
+ * test-connection messages. Test sales aren't legal records. Afterwards each year's receipt
+ * counter is set back to the highest remaining (production) receipt number, so production
+ * numbering starts at …/0001 when no real sale exists yet.
+ */
+export async function deletePlaygroundData(userId: string) {
+  return db.transaction(async (tx) => {
+    const testSales = tx
+      .select({ id: sales.id })
+      .from(sales)
+      .where(and(eq(sales.userId, userId), eq(sales.eetEnvironment, "playground")));
+
+    // A production storno never points at a test sale (createStorno forbids it), but be safe.
+    const [{ blocked }] = await tx
+      .select({ blocked: sql<number>`count(*)::int` })
+      .from(sales)
+      .where(and(eq(sales.userId, userId), eq(sales.eetEnvironment, "production"), inArray(sales.stornoOfSaleId, testSales)));
+    if (blocked) throw new SaleError("Některé testovací tržby mají produkční storno, nelze je smazat.");
+
+    const subs = await tx
+      .delete(eetSubmissions)
+      .where(and(eq(eetSubmissions.userId, userId), eq(eetSubmissions.environment, "playground")))
+      .returning({ id: eetSubmissions.id });
+    // Stornos first: their items reference the original items.
+    const stornos = await tx
+      .delete(sales)
+      .where(and(eq(sales.userId, userId), eq(sales.eetEnvironment, "playground"), sql`${sales.stornoOfSaleId} is not null`))
+      .returning({ id: sales.id });
+    const deleted = await tx
+      .delete(sales)
+      .where(and(eq(sales.userId, userId), eq(sales.eetEnvironment, "playground")))
+      .returning({ id: sales.id });
+
+    await tx.execute(sql`
+      update receipt_counters c
+         set last_no = coalesce((
+           select max(substring(s.receipt_no from '^[0-9]{4}/([0-9]+)$')::int)
+             from sales s
+            where s.user_id = c.user_id and s.receipt_no like c.year || '/%'
+         ), 0)
+       where c.user_id = ${userId}`);
+
+    return { sales: stornos.length + deleted.length, submissions: subs.length };
+  });
 }
 
 export async function lastTestSubmissions(userId: string, limit = 5) {

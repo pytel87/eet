@@ -23,6 +23,7 @@ describe.runIf(enabled)("server integration", async () => {
 
   const A = `user-a-${randomUUID()}`;
   const B = `user-b-${randomUUID()}`;
+  const C = `user-c-${randomUUID()}`;
 
   // A tiny fake EET endpoint that returns a canned response.
   let fake: Server;
@@ -62,7 +63,7 @@ describe.runIf(enabled)("server integration", async () => {
 
   afterAll(async () => {
     fake?.close();
-    for (const id of [A, B]) {
+    for (const id of [A, B, C]) {
       await db.delete(schema.eetSubmissions).where(eq(schema.eetSubmissions.userId, id));
       await db.delete(schema.sales).where(eq(schema.sales.userId, id));
       await db.delete(schema.user).where(eq(schema.user.id, id));
@@ -290,6 +291,79 @@ describe.runIf(enabled)("server integration", async () => {
     await sales.updateCustomer(A, s.id, { name: "Jana Nová", id: "" });
     expect(await sales.getSale(A, s.id)).toMatchObject({ customerName: "Jana Nová", customerId: null });
     await expect(sales.updateCustomer(B, s.id, { name: "x" })).rejects.toThrow(/nenalezena/);
+  });
+
+  describe("switching from playground to production", () => {
+    const setEnv = (userId: string, environment: "playground" | "production") =>
+      db.update(schema.eetProfiles).set({ environment }).where(eq(schema.eetProfiles.userId, userId));
+    const year = new Date().getFullYear(); // tests don't run around New Year's midnight
+    const no = (r: string) => Number(r.split("/")[1]);
+
+    it("a test sale can't be stornoed in production (it would send a real negative sale)", async () => {
+      const s = await sale(A);
+      const its = (await sales.getSale(A, s.id))!.items;
+      await setEnv(A, "production");
+      try {
+        await expect(sales.createStorno(A, s.id, { items: [{ itemId: its[0].id, qty: 1 }], paymentMethod: "cash" })).rejects.toThrow(
+          /Testovací tržbu nelze stornovat/,
+        );
+        expect((await sales.getSale(A, s.id))!.eetEnvironment).toBe("playground");
+      } finally {
+        await setEnv(A, "playground");
+      }
+    });
+
+    it("deletes test data, keeps production sales and resets numbering only where possible", async () => {
+      await db.insert(schema.user).values({ id: C, name: C, email: `${C}@test.invalid`, emailVerified: true });
+      await svc.saveProfileSettings(C, {
+        eic: "CZ8551015704",
+        idJednotky: "21",
+        idPokl: "HYG1",
+        environment: "playground",
+        receiptHeader: "",
+        receiptShowPok: true,
+        bankIban: null,
+      });
+      await svc.saveCertificate(C, p12("CZ8551015704"), "aaaa1111");
+
+      // 1) only test sales so far → deleting resets the counter; production starts at /0001
+      fakeBody = readFileSync(join(FIX, "playground-response-error-schema.xml"), "utf8");
+      const t1 = await sale(C);
+      await sale(C);
+      const its = (await sales.getSale(C, t1.id))!.items;
+      await sales.createStorno(C, t1.id, { items: [{ itemId: its[0].id, qty: 1 }], paymentMethod: "cash" });
+      await svc.submitSale(t1.id);
+      expect(await sales.salesCountByEnvironment(C)).toEqual({ playground: 3, production: 0 });
+
+      expect(await sales.deletePlaygroundData(C)).toEqual({ sales: 3, submissions: 1 });
+      expect(await sales.salesCountByEnvironment(C)).toEqual({ playground: 0, production: 0 });
+      await setEnv(C, "production");
+      const p1 = await sale(C);
+      expect(p1.receiptNo).toBe(`${year}/0001`);
+
+      // 2) test sales mixed with production ones → production kept, counter stays at the highest real number
+      await setEnv(C, "playground");
+      const t2 = await sale(C);
+      expect(no(t2.receiptNo)).toBe(2);
+      await setEnv(C, "production");
+      const p2 = await sale(C);
+      expect(no(p2.receiptNo)).toBe(3);
+
+      const all = resolveFilter({ range: "all" });
+      expect((await sales.listSales(C, { ...all, environment: "production" })).map((r) => r.receiptNo).sort()).toEqual(
+        [p1.receiptNo, p2.receiptNo].sort(),
+      );
+      expect((await sales.listSales(C, { ...all, environment: "playground" })).map((r) => r.id)).toEqual([t2.id]);
+      expect((await sales.salesTotals(C, { ...all, environment: "production" })).total).toBe("2400.00");
+
+      expect(await sales.deletePlaygroundData(C)).toMatchObject({ sales: 1 });
+      expect(await sales.salesCountByEnvironment(C)).toEqual({ playground: 0, production: 2 });
+      const p3 = await sale(C);
+      expect(no(p3.receiptNo)).toBe(4);
+
+      // other users are untouched
+      expect((await sales.salesCountByEnvironment(A)).playground).toBeGreaterThan(0);
+    });
   });
 
   describe.runIf(live)("live playground", () => {

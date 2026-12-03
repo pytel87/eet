@@ -1,4 +1,5 @@
-import { resolveFilter } from "@/lib/sales-filter";
+import { effectiveEnvironment, resolveFilter } from "@/lib/sales-filter";
+import { getProfile } from "@/lib/server/eet-service";
 import { listSales, salesTotals } from "@/lib/server/sales";
 import { getUser } from "@/lib/server/session";
 import { formatDateTime } from "@/lib/eet/format";
@@ -12,7 +13,10 @@ export async function GET(request: Request) {
   const user = await getUser();
   if (!user) return new Response("Unauthorized", { status: 401 });
   const params = Object.fromEntries(new URL(request.url).searchParams);
-  const f = resolveFilter(params);
+  const resolved = resolveFilter(params);
+  const profile = await getProfile(user.id);
+  // Same scope as the sales list: by default only the user's current EET environment.
+  const f = { ...resolved, environment: effectiveEnvironment(resolved, profile?.environment ?? "playground") };
   const [rows, totals] = await Promise.all([listSales(user.id, f), salesTotals(user.id, f)]);
 
   const cell = (v: string) => (/[";\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);

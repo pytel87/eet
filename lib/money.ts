@@ -17,3 +17,8 @@ const cents = new Intl.NumberFormat("cs-CZ", { style: "currency", currency: "CZK
 export function formatHalere(halere: number): string {
   return (halere % 100 === 0 ? whole : cents).format(halere / 100);
 }
+
+/** Czech plural: plural(1, ["tržba", "tržby", "tržeb"]) → "1 tržba". */
+export function plural(n: number, [one, few, many]: [string, string, string]): string {
+  return `${n} ${n === 1 ? one : n >= 2 && n <= 4 ? few : many}`;
+}

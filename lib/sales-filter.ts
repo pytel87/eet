@@ -14,6 +14,8 @@ export interface ResolvedFilter {
   /** Search in receipt number / customer, LIKE wildcards escaped. */
   q?: string;
   qRaw: string;
+  /** "production" | "playground" | "all"; undefined = use the user's current environment. */
+  env?: "production" | "playground" | "all";
   query: string;
 }
 
@@ -53,6 +55,7 @@ export function resolveFilter(params: Record<string, string | string[] | undefin
 
   const status = (STATUSES as readonly string[]).includes(get("status")) ? (get("status") as ResolvedFilter["status"]) : undefined;
   const qRaw = get("q").trim().slice(0, 50);
+  const env = (["production", "playground", "all"] as const).find((e) => e === get("env"));
   const q = new URLSearchParams({ range });
   if (range === "custom") {
     q.set("from", fromDay);
@@ -60,6 +63,7 @@ export function resolveFilter(params: Record<string, string | string[] | undefin
   }
   if (status) q.set("status", status);
   if (qRaw) q.set("q", qRaw);
+  if (env) q.set("env", env);
   return {
     range,
     fromDay,
@@ -69,6 +73,13 @@ export function resolveFilter(params: Record<string, string | string[] | undefin
     status,
     q: qRaw ? qRaw.replace(/[\\%_]/g, "\\$&") : undefined,
     qRaw,
+    env,
     query: q.toString(),
   };
+}
+
+/** The environment whose sales to show: explicit ?env=, else the user's current one. */
+export function effectiveEnvironment(f: ResolvedFilter, current: "production" | "playground"): "production" | "playground" | undefined {
+  if (f.env === "all") return undefined;
+  return f.env ?? current;
 }

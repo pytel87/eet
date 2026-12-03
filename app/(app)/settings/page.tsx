@@ -2,17 +2,17 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { formatAccount } from "@/lib/qr-platba";
 import { getProfile, productionAllowed } from "@/lib/server/eet-service";
-import { lastTestSubmissions } from "@/lib/server/sales";
+import { lastTestSubmissions, salesCountByEnvironment } from "@/lib/server/sales";
 import { requireUser } from "@/lib/server/session";
 import { formatPragueDisplay } from "@/lib/time";
 import { Card, PageHeader, SettingsSection as Section } from "../../ui";
-import { CertificateForm, SettingsForm, TestConnection } from "./settings-forms";
+import { CertificateForm, DeletePlaygroundData, SettingsForm, TestConnection } from "./settings-forms";
 
 export const metadata: Metadata = { title: "Nastavení" };
 
 export default async function SettingsPage() {
   const user = await requireUser();
-  const [profile, tests] = await Promise.all([getProfile(user.id), lastTestSubmissions(user.id)]);
+  const [profile, tests, counts] = await Promise.all([getProfile(user.id), lastTestSubmissions(user.id), salesCountByEnvironment(user.id)]);
   const playgroundCert = profile?.certSubject?.includes("playground") ?? false;
 
   return (
@@ -34,11 +34,7 @@ export default async function SettingsPage() {
 
       <Section
         title="Pokladní certifikát"
-        description={
-          <>
-            Soubor .p12 vygenerujete v portálu MOJE daně → DIS+. Ukládá se zašifrovaný, heslo se nikde nezobrazuje.
-          </>
-        }
+        description={<>Soubor .p12 vygenerujete v portálu MOJE daně → DIS+. Ukládá se zašifrovaný, heslo se nikde nezobrazuje.</>}
       >
         <Card className="p-5">
           {profile?.hasCertificate && profile.certValidTo && (
@@ -86,6 +82,29 @@ export default async function SettingsPage() {
           </Card>
         </Section>
       )}
+
+      <Section
+        title="Testovací data"
+        description="Tržby z testovacího prostředí (Playground) nejsou skutečně zaevidované. Před přechodem do produkce je můžete smazat."
+      >
+        <Card className="space-y-3 p-5">
+          <p className="text-sm">
+            {counts.playground > 0 ? (
+              <>
+                Testovacích tržeb: <strong>{counts.playground}</strong>
+              </>
+            ) : (
+              "Žádné testovací tržby."
+            )}
+            {counts.production > 0 && <> · produkčních: {counts.production} (zůstanou zachované)</>}
+          </p>
+          <p className="text-sm text-zinc-500">
+            Smaže testovací tržby, jejich storna a zprávy EET. Pokud v daném roce ještě nemáte produkční tržbu, číslování účtenek začne
+            znovu od …/0001.
+          </p>
+          <DeletePlaygroundData count={counts.playground} />
+        </Card>
+      </Section>
     </div>
   );
 }

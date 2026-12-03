@@ -1,8 +1,15 @@
 "use client";
 
 import { useActionState, useState, useTransition } from "react";
+import { plural } from "@/lib/money";
 import { Card, Field, Select, SettingsSection, btn, input } from "../../ui";
-import { saveSettingsAction, testConnectionAction, uploadCertificateAction, type FormState } from "../actions";
+import {
+  deletePlaygroundDataAction,
+  saveSettingsAction,
+  testConnectionAction,
+  uploadCertificateAction,
+  type FormState,
+} from "../actions";
 
 function Result({ state }: { state: FormState }) {
   if (!state) return null;
@@ -116,6 +123,30 @@ export function TestConnection() {
         <Result state={state} />
       </div>
       {state?.details && <pre className="whitespace-pre-wrap text-xs text-zinc-500">{state.details}</pre>}
+    </div>
+  );
+}
+
+export function DeletePlaygroundData({ count }: { count: number }) {
+  const [state, setState] = useState<FormState>(null);
+  const [pending, startTransition] = useTransition();
+  return (
+    <div className="flex flex-wrap items-center gap-4">
+      <button
+        className={btn.danger}
+        disabled={pending || count === 0}
+        onClick={() => {
+          if (
+            window.confirm(
+              `Smazat ${plural(count, ["testovací tržbu", "testovací tržby", "testovacích tržeb"])} včetně storen a zpráv EET? Produkční tržby zůstanou beze změny. Akci nelze vrátit.`,
+            )
+          )
+            startTransition(async () => setState(await deletePlaygroundDataAction()));
+        }}
+      >
+        {pending ? "Mažu…" : "Smazat testovací data"}
+      </button>
+      <Result state={state} />
     </div>
   );
 }

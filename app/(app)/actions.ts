@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { CertificateError, PATTERNS } from "@/lib/eet";
+import { plural } from "@/lib/money";
 import { normalizeAccount } from "@/lib/qr-platba";
 import { qrForSale, type QrPayment } from "@/lib/server/qr";
 import { auth } from "@/lib/server/auth";
@@ -28,6 +29,7 @@ import {
   serviceInput,
   updateService,
   updateCustomer,
+  deletePlaygroundData,
   type CustomerInput,
   type SaleInput,
   type StornoInput,
@@ -231,5 +233,20 @@ export async function testConnectionAction(): Promise<FormState & { details?: st
     };
   } catch (e) {
     return { ok: false, error: (e as Error).message };
+  }
+}
+
+export async function deletePlaygroundDataAction(): Promise<FormState> {
+  const user = await requireUser();
+  try {
+    const r = await deletePlaygroundData(user.id);
+    revalidatePath("/", "layout");
+    return {
+      ok: true,
+      message: `Smazáno: ${plural(r.sales, ["testovací tržba", "testovací tržby", "testovacích tržeb"])}, ${plural(r.submissions, ["zpráva EET", "zprávy EET", "zpráv EET"])}.`,
+    };
+  } catch (e) {
+    if (e instanceof SaleError) return { error: e.message };
+    throw e;
   }
 }

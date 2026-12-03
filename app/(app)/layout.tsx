@@ -9,7 +9,9 @@ import { MobileNav, SidebarNav } from "./nav-links";
 
 export default async function AppLayout({ children }: LayoutProps<"/">) {
   const user = await requireUser();
-  const [profile, overdue, failed] = await Promise.all([getProfile(user.id), overduePending(user.id), failedCount(user.id)]);
+  const profile = await getProfile(user.id);
+  // Alerts only concern the environment the user currently works in.
+  const [overdue, failed] = await Promise.all([overduePending(user.id, profile?.environment), failedCount(user.id, profile?.environment)]);
   const certDaysLeft = profile?.certValidTo ? daysUntil(profile.certValidTo) : null;
   const env = profile?.environment ?? "playground";
 

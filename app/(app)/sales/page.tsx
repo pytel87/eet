@@ -1,8 +1,9 @@
 import { Download, Search } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { resolveFilter } from "@/lib/sales-filter";
-import { listSales, salesTotals } from "@/lib/server/sales";
+import { effectiveEnvironment, resolveFilter } from "@/lib/sales-filter";
+import { getProfile } from "@/lib/server/eet-service";
+import { listSales, salesCountByEnvironment, salesTotals } from "@/lib/server/sales";
 import { requireUser } from "@/lib/server/session";
 import { formatCzk, formatDay, formatPragueDisplay } from "@/lib/time";
 import { EnvBadge, PAYMENT_LABEL, PageHeader, REFUND_LABEL, Select, Stat, StatusBadge, StornoBadge, btn, input } from "../../ui";
@@ -21,10 +22,19 @@ const plural = (n: number) => (n === 1 ? "tržba" : n >= 2 && n <= 4 ? "tržby" 
 
 export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
   const user = await requireUser();
-  const f = resolveFilter(await searchParams);
+  const resolved = resolveFilter(await searchParams);
+  const [profile, counts] = await Promise.all([getProfile(user.id), salesCountByEnvironment(user.id)]);
+  const currentEnv = profile?.environment ?? "playground";
+  const f = { ...resolved, environment: effectiveEnvironment(resolved, currentEnv) };
   const [rows, totals] = await Promise.all([listSales(user.id, f), salesTotals(user.id, f)]);
+  const showEnvFilter = counts.playground > 0 && counts.production > 0;
   const link = (range: string) =>
-    `/sales?${new URLSearchParams({ range, ...(f.status ? { status: f.status } : {}), ...(f.qRaw ? { q: f.qRaw } : {}) })}`;
+    `/sales?${new URLSearchParams({
+      range,
+      ...(f.status ? { status: f.status } : {}),
+      ...(f.qRaw ? { q: f.qRaw } : {}),
+      ...(resolved.env ? { env: resolved.env } : {}),
+    })}`;
   const period = f.fromDay === f.toDay ? formatDay(f.fromDay) : `${formatDay(f.fromDay)} – ${formatDay(f.toDay)}`;
   const stornoTotal = rows.filter((r) => r.stornoOfSaleId).reduce((s, r) => s + Number(r.totalCzk), 0);
 
@@ -32,7 +42,13 @@ export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
     <div>
       <PageHeader
         title="Tržby"
-        description={period}
+        description={
+          <>
+            {period}
+            {f.environment === "playground" && currentEnv === "production" && " · testovací tržby"}
+            {!f.environment && " · produkční i testovací tržby"}
+          </>
+        }
         actions={
           <a href={`/api/export?${f.query}`} className={btn.secondary}>
             <Download className="h-4 w-4" /> Export CSV
@@ -80,6 +96,13 @@ export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
               </option>
             ))}
           </Select>
+          {showEnvFilter && (
+            <Select className="sm:w-44" name="env" defaultValue={resolved.env ?? currentEnv} aria-label="Prostředí">
+              <option value="production">Produkční tržby</option>
+              <option value="playground">Testovací tržby</option>
+              <option value="all">Produkční i testovací</option>
+            </Select>
+          )}
           <button className={btn.secondary}>Filtrovat</button>
         </form>
       </div>
