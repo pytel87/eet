@@ -1,11 +1,12 @@
 "use client";
 
-import { AlertTriangle, CheckCircle2, Clock, Printer } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Clock } from "lucide-react";
 import Link from "next/link";
 import { formatAccount } from "@/lib/qr-platba";
 import { formatCzk } from "@/lib/time";
 import { btn } from "../ui";
 import type { CreateSaleResult } from "./actions";
+import { PrintReceiptButton } from "./print-receipt-button";
 
 export function SaleResult({
   result,
@@ -60,9 +61,7 @@ export function SaleResult({
 
   const actions = (
     <div className="flex flex-wrap gap-2">
-      <Link href={`/receipt/${result.saleId}`} className={btn.secondary}>
-        <Printer className="h-4 w-4" /> Účtenka
-      </Link>
+      <PrintReceiptButton saleId={result.saleId} />
       <Link href={`/sales/${result.saleId}`} className={btn.secondary}>
         Detail
       </Link>

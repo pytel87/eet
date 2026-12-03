@@ -1,4 +1,4 @@
-import { ArrowLeft, Printer, Undo2 } from "lucide-react";
+import { ArrowLeft, Undo2 } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -17,6 +17,7 @@ import {
   StornoBadge,
   btn,
 } from "../../../ui";
+import { PrintReceiptButton } from "../../print-receipt-button";
 import { CustomerCard } from "./customer-card";
 import { ResendButton } from "./resend-button";
 
@@ -45,9 +46,7 @@ export default async function SaleDetailPage({ params }: PageProps<"/sales/[id]"
           <EnvBadge env={sale.eetEnvironment} />
         </div>
         <div className="flex flex-wrap gap-2">
-          <Link href={`/receipt/${sale.id}`} className={btn.secondary}>
-            <Printer className="h-4 w-4" /> Účtenka
-          </Link>
+          <PrintReceiptButton saleId={sale.id} />
           {sale.refundable && (
             <Link href={`/sales/${sale.id}/storno`} className={btn.danger}>
               <Undo2 className="h-4 w-4" /> Storno / vrácení
