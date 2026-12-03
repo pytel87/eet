@@ -44,8 +44,9 @@ EET_LIVE=1 pnpm test:db         # + offline → pending → retry → POK agains
 
 1. Link the project (`vercel link`). Connect Neon through the Vercel Marketplace (EU region), which injects `DATABASE_URL`.
 2. Set these env vars, marked **Sensitive**: `CERT_ENCRYPTION_KEY` (`openssl rand -base64 32`), `AUTH_SECRET`, `CRON_SECRET`, `BETTER_AUTH_URL` (the production URL) and `EET_ENV` (`playground` until go-live).
-3. Run `pnpm db:migrate` and `pnpm db:seed` against the production database with the real e-mails and passwords.
-4. Deploy. `vercel.json` pins functions to `fra1` and defines the `eet-retry` schedule.
+3. Set `BETTER_AUTH_URL` to the production domain (now https://eet.uskoupych.cz). Other production aliases redirect there.
+4. Run `pnpm db:migrate` and `pnpm db:seed` against the production database with the real e-mails and passwords.
+5. Deploy. `vercel.json` pins functions to `fra1` and defines the `eet-retry` schedule.
 
 **Back up `CERT_ENCRYPTION_KEY`.** Without it the stored certificates can't be decrypted, and both users would have to upload them again. A database dump alone is useless for signing, which is intended.
 
