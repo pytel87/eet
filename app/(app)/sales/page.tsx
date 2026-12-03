@@ -1,10 +1,11 @@
+import { Download, Search } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { resolveFilter } from "@/lib/sales-filter";
 import { listSales, salesTotals } from "@/lib/server/sales";
 import { requireUser } from "@/lib/server/session";
 import { formatCzk, formatDay, formatPragueDisplay } from "@/lib/time";
-import { Card, EnvBadge, PAYMENT_LABEL, PageTitle, StatusBadge, btn, input } from "../../ui";
+import { EnvBadge, PAYMENT_LABEL, PageHeader, REFUND_LABEL, Stat, StatusBadge, StornoBadge, btn, input } from "../../ui";
 
 export const metadata: Metadata = { title: "Tržby" };
 
@@ -13,97 +14,151 @@ const STATUS_OPTIONS = [
   ["", "Všechny stavy"],
   ["confirmed", "Zaevidováno"],
   ["pending", "Čeká na odeslání"],
-  ["failed_permanent", "Chyba"],
+  ["failed_permanent", "Odmítnuto"],
 ] as const;
+
+const plural = (n: number) => (n === 1 ? "tržba" : n >= 2 && n <= 4 ? "tržby" : "tržeb");
 
 export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
   const user = await requireUser();
   const f = resolveFilter(await searchParams);
   const [rows, totals] = await Promise.all([listSales(user.id, f), salesTotals(user.id, f)]);
-  const link = (range: string) => `/sales?${new URLSearchParams({ range, ...(f.status ? { status: f.status } : {}) })}`;
+  const link = (range: string) =>
+    `/sales?${new URLSearchParams({ range, ...(f.status ? { status: f.status } : {}), ...(f.qRaw ? { q: f.qRaw } : {}) })}`;
+  const period = f.fromDay === f.toDay ? formatDay(f.fromDay) : `${formatDay(f.fromDay)} – ${formatDay(f.toDay)}`;
+  const stornoTotal = rows.filter((r) => r.stornoOfSaleId).reduce((s, r) => s + Number(r.totalCzk), 0);
 
   return (
-    <div className="space-y-4">
-      <PageTitle
-        action={
-          <a href={`/api/export?${f.query}`} className={btn.small}>
-            Export CSV
+    <div>
+      <PageHeader
+        title="Tržby"
+        description={period}
+        actions={
+          <a href={`/api/export?${f.query}`} className={btn.secondary}>
+            <Download className="h-4 w-4" /> Export CSV
           </a>
         }
-      >
-        Tržby
-      </PageTitle>
+      />
 
-      <div className="flex gap-2 overflow-x-auto pb-1">
-        {Object.entries(RANGE_LABEL).map(([r, label]) => (
-          <Link
-            key={r}
-            href={link(r)}
-            className={`whitespace-nowrap rounded-full px-3 py-1.5 text-sm font-medium ${
-              f.range === r ? "bg-teal-700 text-white" : "bg-white text-zinc-700 ring-1 ring-zinc-200 dark:bg-zinc-900 dark:text-zinc-300 dark:ring-zinc-700"
-            }`}
-          >
-            {label}
-          </Link>
-        ))}
+      <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-4">
+        <Stat label="Celkem" value={formatCzk(totals.total)} sub={`${totals.count} ${plural(totals.count)}`} tone="accent" />
+        <Stat label="Hotově" value={formatCzk(totals.byMethod.cash.total)} sub={`${totals.byMethod.cash.count}×`} />
+        <Stat label="QR platby" value={formatCzk(totals.byMethod.qr.total)} sub={`${totals.byMethod.qr.count}×`} />
+        <Stat
+          label="Storna"
+          value={formatCzk(stornoTotal)}
+          sub={totals.byMethod.card.count ? `Kartou: ${formatCzk(totals.byMethod.card.total)}` : "v součtech již odečtena"}
+        />
       </div>
 
-      <form className="grid grid-cols-2 gap-2 sm:grid-cols-4" action="/sales">
-        <input type="hidden" name="range" value="custom" />
-        <input className={input} type="date" name="from" defaultValue={f.fromDay} aria-label="Od" />
-        <input className={input} type="date" name="to" defaultValue={f.toDay} aria-label="Do" />
-        <select className={input} name="status" defaultValue={f.status ?? ""} aria-label="Stav">
-          {STATUS_OPTIONS.map(([v, l]) => (
-            <option key={v} value={v}>
-              {l}
-            </option>
+      <div className="mb-4 flex flex-col gap-3">
+        <div className="flex max-w-full gap-1 self-start overflow-x-auto rounded-lg bg-zinc-100 p-1 dark:bg-zinc-900">
+          {Object.entries(RANGE_LABEL).map(([r, label]) => (
+            <Link
+              key={r}
+              href={link(r)}
+              className={`whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium ${
+                f.range === r ? "bg-white text-zinc-900 shadow-sm dark:bg-zinc-800 dark:text-zinc-100" : "text-zinc-600 hover:text-zinc-900 dark:text-zinc-400"
+              }`}
+            >
+              {label}
+            </Link>
           ))}
-        </select>
-        <button className={btn.secondary}>Filtrovat</button>
-      </form>
-
-      <Card>
-        <div className="flex items-baseline justify-between">
-          <span className="text-sm text-zinc-500">
-            {f.fromDay === f.toDay ? formatDay(f.fromDay) : `${formatDay(f.fromDay)} – ${formatDay(f.toDay)}`}
-            {" · "}
-            {totals.count} {totals.count === 1 ? "tržba" : totals.count >= 2 && totals.count <= 4 ? "tržby" : "tržeb"}
-          </span>
-          <span className="text-2xl font-bold tabular-nums">{formatCzk(totals.total)}</span>
         </div>
-        <dl className="mt-3 grid grid-cols-3 gap-2 text-sm">
-          {(["cash", "card", "qr"] as const).map((m) => (
-            <div key={m} className="rounded-xl bg-zinc-50 p-2 dark:bg-zinc-800">
-              <dt className="text-zinc-500">{PAYMENT_LABEL[m]}</dt>
-              <dd className="font-semibold tabular-nums">{formatCzk(totals.byMethod[m].total)}</dd>
-            </div>
-          ))}
-        </dl>
-      </Card>
+        <form className="grid grid-cols-2 gap-2 sm:flex sm:items-center" action="/sales">
+          <div className="relative col-span-2 sm:w-72">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
+            <input className={`${input} pl-9`} name="q" defaultValue={f.qRaw} placeholder="Pacient nebo č. účtenky" aria-label="Hledat" />
+          </div>
+          <input type="hidden" name="range" value="custom" />
+          <input className={`${input} sm:w-40!`} type="date" name="from" defaultValue={f.fromDay} aria-label="Od" />
+          <input className={`${input} sm:w-40!`} type="date" name="to" defaultValue={f.toDay} aria-label="Do" />
+          <select className={`${input} sm:w-44!`} name="status" defaultValue={f.status ?? ""} aria-label="Stav">
+            {STATUS_OPTIONS.map(([v, l]) => (
+              <option key={v} value={v}>
+                {l}
+              </option>
+            ))}
+          </select>
+          <button className={btn.secondary}>Filtrovat</button>
+        </form>
+      </div>
 
       {rows.length === 0 ? (
-        <p className="py-6 text-center text-sm text-zinc-500">Žádné tržby.</p>
+        <div className="rounded-xl border border-dashed border-zinc-300 py-16 text-center text-sm text-zinc-500 dark:border-zinc-700">
+          Za zvolené období nejsou žádné tržby.
+        </div>
       ) : (
-        <ul className="divide-y divide-zinc-200 overflow-hidden rounded-2xl border border-zinc-200 bg-white dark:divide-zinc-800 dark:border-zinc-800 dark:bg-zinc-900">
-          {rows.map((s) => (
-            <li key={s.id}>
-              <Link href={`/sales/${s.id}`} className="flex items-center gap-3 px-4 py-3 hover:bg-zinc-50 dark:hover:bg-zinc-800">
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2 font-medium">
-                    {s.receiptNo} <EnvBadge env={s.eetEnvironment} />
+        <>
+          {/* Desktop table */}
+          <div className="hidden overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-xs md:block dark:border-zinc-800 dark:bg-zinc-900">
+            <table className="w-full text-sm">
+              <thead className="border-b border-zinc-200 bg-zinc-50 text-left text-xs font-medium uppercase tracking-wide text-zinc-500 dark:border-zinc-800 dark:bg-zinc-950">
+                <tr>
+                  <th className="px-4 py-3">Účtenka</th>
+                  <th className="px-4 py-3">Datum</th>
+                  <th className="px-4 py-3">Položky</th>
+                  <th className="px-4 py-3">Platba</th>
+                  <th className="px-4 py-3 text-right">Částka</th>
+                  <th className="px-4 py-3">EET</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
+                {rows.map((s) => (
+                  <tr key={s.id} className="group relative hover:bg-zinc-50 dark:hover:bg-zinc-800/50">
+                    <td className="whitespace-nowrap px-4 py-3 font-medium">
+                      <Link href={`/sales/${s.id}`} className="after:absolute after:inset-0">
+                        {s.receiptNo}
+                      </Link>{" "}
+                      <EnvBadge env={s.eetEnvironment} />
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 text-zinc-600 dark:text-zinc-400">{formatPragueDisplay(s.soldAt)}</td>
+                    <td className="max-w-xs px-4 py-3">
+                      {s.stornoOfSaleId && (
+                        <div className="mb-0.5">
+                          <StornoBadge>Storno k {s.originalReceiptNo}</StornoBadge>
+                        </div>
+                      )}
+                      <div className="truncate text-zinc-600 dark:text-zinc-400">{s.itemsSummary}</div>
+                      {s.customerName && <div className="truncate text-xs text-zinc-500">Pacient: {s.customerName}</div>}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3">{(s.stornoOfSaleId ? REFUND_LABEL : PAYMENT_LABEL)[s.paymentMethod]}</td>
+                    <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">
+                      <span className={`font-semibold ${s.stornoOfSaleId ? "text-rose-700 dark:text-rose-400" : ""}`}>{formatCzk(s.totalCzk)}</span>
+                      {s.refundedCzk && <div className="text-xs text-rose-700 dark:text-rose-400">vráceno {formatCzk(s.refundedCzk)}</div>}
+                    </td>
+                    <td className="px-4 py-3">
+                      <StatusBadge status={s.eetStatus} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Phone list */}
+          <ul className="divide-y divide-zinc-200 overflow-hidden rounded-xl border border-zinc-200 bg-white md:hidden dark:divide-zinc-800 dark:border-zinc-800 dark:bg-zinc-900">
+            {rows.map((s) => (
+              <li key={s.id}>
+                <Link href={`/sales/${s.id}`} className="flex items-center gap-3 px-4 py-3 active:bg-zinc-50">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 font-medium">
+                      {s.receiptNo} {s.stornoOfSaleId && <StornoBadge />}
+                    </div>
+                    <div className="truncate text-xs text-zinc-500">
+                      {formatPragueDisplay(s.soldAt)} · {(s.stornoOfSaleId ? REFUND_LABEL : PAYMENT_LABEL)[s.paymentMethod]}
+                      {s.customerName && ` · ${s.customerName}`}
+                    </div>
                   </div>
-                  <div className="text-xs text-zinc-500">
-                    {formatPragueDisplay(s.soldAt)} · {PAYMENT_LABEL[s.paymentMethod]}
+                  <div className="text-right">
+                    <div className={`font-semibold tabular-nums ${s.stornoOfSaleId ? "text-rose-700" : ""}`}>{formatCzk(s.totalCzk)}</div>
+                    <StatusBadge status={s.eetStatus} />
                   </div>
-                </div>
-                <div className="text-right">
-                  <div className="font-semibold tabular-nums">{formatCzk(s.totalCzk)}</div>
-                  <StatusBadge status={s.eetStatus} />
-                </div>
-              </Link>
-            </li>
-          ))}
-        </ul>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
     </div>
   );

@@ -1,7 +1,7 @@
 import "server-only";
-import { and, asc, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, ilike, inArray, lt, or, sql } from "drizzle-orm";
 import { z } from "zod";
-import { db, schema } from "@/db";
+import { db, schema, type Tx } from "@/db";
 import { formatAmount, parseAmount } from "@/lib/eet";
 import { pragueYear } from "@/lib/time";
 
@@ -76,6 +76,16 @@ export async function deleteService(userId: string, id: string) {
 
 // ── Creating a sale ─────────────────────────────────────────────────────────
 
+/** Optional patient identification for insurance reimbursement (not part of the EET message). */
+export const customerInput = z.object({
+  name: z.string().trim().max(100).optional(),
+  id: z.string().trim().max(40).optional(),
+});
+export type CustomerInput = z.infer<typeof customerInput>;
+
+/** Payment methods offered for new sales (card is kept in the DB enum only for old data). */
+export const SALE_PAYMENT_METHODS = ["cash", "qr"] as const;
+
 export const saleInput = z.object({
   items: z
     .array(
@@ -87,21 +97,105 @@ export const saleInput = z.object({
       }),
     )
     .min(1, "Přidejte alespoň jednu položku"),
-  paymentMethod: z.enum(PAYMENT_METHODS),
+  paymentMethod: z.enum(SALE_PAYMENT_METHODS),
   note: z.string().trim().max(200).optional(),
+  customer: customerInput.optional(),
 });
 export type SaleInput = z.infer<typeof saleInput>;
 
 export class SaleError extends Error {}
 
+type NewItem = {
+  serviceId: string | null;
+  name: string;
+  unitPriceHalere: number;
+  qty: number;
+  stornoOfItemId?: string;
+};
+
 /**
- * Commits the sale and its receipt number in one transaction, before anything is sent to EET.
- * Receipt numbers are YYYY/NNNN per user and year (Prague time), gap-free.
+ * Inserts a sale with a fresh receipt number inside `tx`. Receipt numbers are YYYY/NNNN per
+ * user and year (Prague time) and gap-free, because the counter is updated in the same transaction.
+ * The EET identity is snapshotted from the user's current settings.
  */
+async function insertSale(
+  tx: Tx,
+  userId: string,
+  s: {
+    items: NewItem[];
+    paymentMethod: PaymentMethod;
+    note?: string;
+    soldAt: Date;
+    stornoOfSaleId?: string;
+    customer?: { name?: string | null; id?: string | null };
+  },
+) {
+  const [profile] = await tx
+    .select({
+      eic: eetProfiles.eic,
+      idJednotky: eetProfiles.idJednotky,
+      idPokl: eetProfiles.idPokl,
+      environment: eetProfiles.environment,
+      bankIban: eetProfiles.bankIban,
+      hasCert: sql<boolean>`${eetProfiles.certP12Enc} is not null`,
+    })
+    .from(eetProfiles)
+    .where(eq(eetProfiles.userId, userId));
+  if (!profile?.hasCert) throw new SaleError("Nejdřív v Nastavení vyplňte údaje pro EET a nahrajte certifikát.");
+  if (s.paymentMethod === "qr" && !s.stornoOfSaleId && !profile.bankIban)
+    throw new SaleError("Pro QR platby nejdřív v Nastavení vyplňte bankovní účet.");
+
+  const total = s.items.reduce((sum, i) => sum + i.unitPriceHalere * i.qty, 0);
+  if (Math.abs(total) >= 10_000_000_000) throw new SaleError("Částka je příliš vysoká.");
+
+  const year = pragueYear(s.soldAt);
+  const [{ lastNo }] = await tx
+    .insert(receiptCounters)
+    .values({ userId, year, lastNo: 1 })
+    .onConflictDoUpdate({
+      target: [receiptCounters.userId, receiptCounters.year],
+      set: { lastNo: sql`${receiptCounters.lastNo} + 1` },
+    })
+    .returning({ lastNo: receiptCounters.lastNo });
+  const receiptNo = `${year}/${String(lastNo).padStart(4, "0")}`;
+
+  const [sale] = await tx
+    .insert(sales)
+    .values({
+      userId,
+      receiptNo,
+      soldAt: s.soldAt,
+      totalCzk: formatAmount(total),
+      paymentMethod: s.paymentMethod,
+      note: s.note || null,
+      eetEnvironment: profile.environment,
+      eic: profile.eic,
+      idJednotky: profile.idJednotky,
+      idPokl: profile.idPokl,
+      stornoOfSaleId: s.stornoOfSaleId ?? null,
+      customerName: s.customer?.name || null,
+      customerId: s.customer?.id || null,
+    })
+    .returning({ id: sales.id, receiptNo: sales.receiptNo, totalCzk: sales.totalCzk });
+
+  await tx.insert(saleItems).values(
+    s.items.map((i) => ({
+      saleId: sale.id,
+      serviceId: i.serviceId,
+      nameSnapshot: i.name,
+      unitPriceCzk: formatAmount(i.unitPriceHalere),
+      qty: i.qty,
+      stornoOfItemId: i.stornoOfItemId ?? null,
+    })),
+  );
+  return sale;
+}
+
+/** Commits the sale and its receipt number in one transaction, before anything is sent to EET. */
 export async function createSale(userId: string, input: SaleInput, soldAt = new Date()) {
   const parsed = saleInput.parse(input);
   const total = parsed.items.reduce((sum, i) => sum + i.unitPriceHalere * i.qty, 0);
-  if (Math.abs(total) >= 10_000_000_000) throw new SaleError("Částka je příliš vysoká.");
+  if (total <= 0) throw new SaleError("Celková částka musí být kladná. Vrácení peněz se dělá stornem tržby.");
 
   // Items may carry an adjusted price; only check that referenced services belong to the user.
   const serviceIds = parsed.items.map((i) => i.serviceId).filter((x): x is string => !!x);
@@ -113,57 +207,90 @@ export async function createSale(userId: string, input: SaleInput, soldAt = new 
     if (owned.length !== new Set(serviceIds).size) throw new SaleError("Neznámá služba.");
   }
 
+  return db.transaction((tx) => insertSale(tx, userId, { ...parsed, soldAt }));
+}
+
+// ── Storno (refund / correction) ────────────────────────────────────────────
+
+export const stornoInput = z.object({
+  items: z.array(z.object({ itemId: z.string().uuid(), qty: z.number().int().min(1).max(99) })).min(1, "Vyberte, co se vrací"),
+  paymentMethod: z.enum(SALE_PAYMENT_METHODS),
+  note: z.string().trim().max(200).optional(),
+});
+export type StornoInput = z.infer<typeof stornoInput>;
+
+/**
+ * Records a refund or correction as a new negative sale (FS guidance "Storno a oprava"):
+ * own receipt number, dated now, reported to EET like any other sale. EET has no link to
+ * the original; we keep it in storno_of_sale_id / storno_of_item_id.
+ */
+export async function createStorno(userId: string, originalId: string, input: StornoInput, at = new Date()) {
+  const parsed = stornoInput.parse(input);
   return db.transaction(async (tx) => {
-    const [profile] = await tx
-      .select({
-        eic: eetProfiles.eic,
-        idJednotky: eetProfiles.idJednotky,
-        idPokl: eetProfiles.idPokl,
-        environment: eetProfiles.environment,
-        hasCert: sql<boolean>`${eetProfiles.certP12Enc} is not null`,
-      })
-      .from(eetProfiles)
-      .where(eq(eetProfiles.userId, userId));
-    if (!profile?.hasCert) throw new SaleError("Nejdřív v Nastavení vyplňte údaje pro EET a nahrajte certifikát.");
+    // Row lock: two stornos of the same sale can't both pass the quantity check.
+    const [original] = await tx
+      .select()
+      .from(sales)
+      .where(and(eq(sales.id, originalId), eq(sales.userId, userId)))
+      .for("update");
+    if (!original) throw new SaleError("Tržba nenalezena.");
+    if (original.stornoOfSaleId) throw new SaleError("Storno nelze stornovat.");
+    if (original.eetStatus === "failed_permanent")
+      throw new SaleError("Tržba nebyla v EET zaevidována, není co stornovat.");
 
-    const year = pragueYear(soldAt);
-    const [{ lastNo }] = await tx
-      .insert(receiptCounters)
-      .values({ userId, year, lastNo: 1 })
-      .onConflictDoUpdate({
-        target: [receiptCounters.userId, receiptCounters.year],
-        set: { lastNo: sql`${receiptCounters.lastNo} + 1` },
-      })
-      .returning({ lastNo: receiptCounters.lastNo });
-    const receiptNo = `${year}/${String(lastNo).padStart(4, "0")}`;
+    const items = await itemsWithRefunds(tx, originalId);
+    const newItems: NewItem[] = [];
+    for (const req of parsed.items) {
+      const item = items.find((i) => i.id === req.itemId);
+      if (!item) throw new SaleError("Neznámá položka.");
+      if (req.qty > item.qty - item.refundedQty)
+        throw new SaleError(`Položku „${item.nameSnapshot}“ už nelze vrátit v tomto množství.`);
+      newItems.push({
+        serviceId: item.serviceId,
+        name: item.nameSnapshot,
+        unitPriceHalere: -parseAmount(item.unitPriceCzk),
+        qty: req.qty,
+        stornoOfItemId: item.id,
+      });
+    }
+    if (newItems.reduce((s, i) => s + i.unitPriceHalere * i.qty, 0) >= 0)
+      throw new SaleError("Storno musí mít zápornou částku.");
 
-    const [sale] = await tx
-      .insert(sales)
-      .values({
-        userId,
-        receiptNo,
-        soldAt,
-        totalCzk: formatAmount(total),
-        paymentMethod: parsed.paymentMethod,
-        note: parsed.note || null,
-        eetEnvironment: profile.environment,
-        eic: profile.eic,
-        idJednotky: profile.idJednotky,
-        idPokl: profile.idPokl,
-      })
-      .returning({ id: sales.id, receiptNo: sales.receiptNo });
-
-    await tx.insert(saleItems).values(
-      parsed.items.map((i) => ({
-        saleId: sale.id,
-        serviceId: i.serviceId,
-        nameSnapshot: i.name,
-        unitPriceCzk: formatAmount(i.unitPriceHalere),
-        qty: i.qty,
-      })),
-    );
-    return sale;
+    return insertSale(tx, userId, {
+      items: newItems,
+      paymentMethod: parsed.paymentMethod,
+      note: parsed.note,
+      soldAt: at,
+      stornoOfSaleId: originalId,
+      customer: { name: original.customerName, id: original.customerId },
+    });
   });
+}
+
+/** Customer data isn't reported to EET, so it can be added or corrected at any time. */
+export async function updateCustomer(userId: string, saleId: string, input: CustomerInput) {
+  const c = customerInput.parse(input);
+  const updated = await db
+    .update(sales)
+    .set({ customerName: c.name || null, customerId: c.id || null })
+    .where(and(eq(sales.id, saleId), eq(sales.userId, userId)))
+    .returning({ id: sales.id });
+  if (!updated.length) throw new SaleError("Tržba nenalezena.");
+}
+
+async function itemsWithRefunds(q: Tx | typeof db, saleId: string) {
+  const refunds = db
+    .select({ itemId: saleItems.stornoOfItemId, qty: sql<number>`sum(${saleItems.qty})::int`.as("refunded_qty") })
+    .from(saleItems)
+    .groupBy(saleItems.stornoOfItemId)
+    .as("refunds");
+  const rows = await q
+    .select({ item: saleItems, refundedQty: sql<number>`coalesce(${refunds.qty}, 0)::int` })
+    .from(saleItems)
+    .leftJoin(refunds, eq(refunds.itemId, saleItems.id))
+    .where(eq(saleItems.saleId, saleId))
+    .orderBy(asc(saleItems.id));
+  return rows.map((r) => ({ ...r.item, refundedQty: r.refundedQty }));
 }
 
 // ── Reading sales ───────────────────────────────────────────────────────────
@@ -172,6 +299,8 @@ export interface SalesFilter {
   from: Date;
   to: Date; // exclusive
   status?: SaleStatus;
+  /** Matches receipt number or customer name/identification. */
+  q?: string;
 }
 
 function filterWhere(userId: string, f: SalesFilter) {
@@ -180,6 +309,13 @@ function filterWhere(userId: string, f: SalesFilter) {
     gte(sales.soldAt, f.from),
     lt(sales.soldAt, f.to),
     f.status ? eq(sales.eetStatus, f.status) : undefined,
+    f.q
+      ? or(
+          ilike(sales.receiptNo, `%${f.q}%`),
+          sql`unaccent(lower(${sales.customerName})) like '%' || unaccent(lower(${f.q})) || '%'`,
+          ilike(sales.customerId, `%${f.q}%`),
+        )
+      : undefined,
   );
 }
 
@@ -195,6 +331,13 @@ export async function listSales(userId: string, f: SalesFilter) {
       pok: sales.pok,
       eetEnvironment: sales.eetEnvironment,
       eetLastError: sales.eetLastError,
+      stornoOfSaleId: sales.stornoOfSaleId,
+      customerName: sales.customerName,
+      customerId: sales.customerId,
+      originalReceiptNo: sql<string | null>`(select o.receipt_no from sales o where o.id = "sales"."storno_of_sale_id")`,
+      /** Sum of stornos of this sale (negative), null if none. */
+      refundedCzk: sql<string | null>`(select sum(r.total_czk)::text from sales r where r.storno_of_sale_id = "sales"."id")`,
+      itemsSummary: sql<string>`(select string_agg(case when i.qty > 1 then i.qty || '× ' || i.name_snapshot else i.name_snapshot end, ', ' order by i.id) from sale_items i where i.sale_id = "sales"."id")`,
     })
     .from(sales)
     .where(filterWhere(userId, f))
@@ -228,8 +371,23 @@ export async function getSale(userId: string, id: string) {
     .from(sales)
     .where(and(eq(sales.id, id), eq(sales.userId, userId)));
   if (!sale) return null;
-  const items = await db.select().from(saleItems).where(eq(saleItems.saleId, id)).orderBy(asc(saleItems.id));
-  return { ...sale, items };
+  const [items, stornos, original] = await Promise.all([
+    itemsWithRefunds(db, id),
+    db
+      .select({ id: sales.id, receiptNo: sales.receiptNo, totalCzk: sales.totalCzk, soldAt: sales.soldAt, eetStatus: sales.eetStatus })
+      .from(sales)
+      .where(and(eq(sales.stornoOfSaleId, id), eq(sales.userId, userId)))
+      .orderBy(asc(sales.soldAt)),
+    sale.stornoOfSaleId
+      ? db
+          .select({ id: sales.id, receiptNo: sales.receiptNo })
+          .from(sales)
+          .where(and(eq(sales.id, sale.stornoOfSaleId), eq(sales.userId, userId)))
+          .then((r) => r[0] ?? null)
+      : Promise.resolve(null),
+  ]);
+  const refundable = !sale.stornoOfSaleId && sale.eetStatus !== "failed_permanent" && items.some((i) => i.qty > i.refundedQty);
+  return { ...sale, items, stornos, original, refundable };
 }
 
 export async function getSubmissions(userId: string, saleId: string) {

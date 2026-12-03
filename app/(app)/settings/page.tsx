@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { formatIban } from "@/lib/qr-platba";
 import { getProfile, productionAllowed } from "@/lib/server/eet-service";
 import { lastTestSubmissions } from "@/lib/server/sales";
 import { requireUser } from "@/lib/server/session";
 import { formatPragueDisplay } from "@/lib/time";
-import { Card, PageTitle } from "../../ui";
+import { Card, PageHeader, SettingsSection as Section } from "../../ui";
 import { CertificateForm, SettingsForm, TestConnection } from "./settings-forms";
 
 export const metadata: Metadata = { title: "Nastavení" };
@@ -15,70 +16,75 @@ export default async function SettingsPage() {
   const playgroundCert = profile?.certSubject?.includes("playground") ?? false;
 
   return (
-    <div className="space-y-4">
-      <PageTitle>Nastavení EET</PageTitle>
+    <div className="max-w-5xl">
+      <PageHeader title="Nastavení" description="Údaje pro evidenci tržeb, účtenku a QR platby." />
 
-      <Card>
-        <h2 className="mb-3 font-semibold">1. Údaje poplatníka</h2>
-        <SettingsForm
-          profile={{
-            eic: profile?.eic ?? "",
-            idJednotky: profile?.idJednotky ?? "",
-            idPokl: profile?.idPokl ?? "HYG1",
-            environment: profile?.environment ?? "playground",
-            receiptHeader: profile?.receiptHeader ?? "",
-            receiptShowPok: profile?.receiptShowPok ?? true,
-          }}
-          productionAllowed={productionAllowed()}
-        />
-      </Card>
+      <SettingsForm
+        profile={{
+          eic: profile?.eic ?? "",
+          idJednotky: profile?.idJednotky ?? "",
+          idPokl: profile?.idPokl ?? "HYG1",
+          environment: profile?.environment ?? "playground",
+          receiptHeader: profile?.receiptHeader ?? "",
+          receiptShowPok: profile?.receiptShowPok ?? true,
+          bankAccount: profile?.bankIban ? formatIban(profile.bankIban) : "",
+        }}
+        productionAllowed={productionAllowed()}
+      />
 
-      <Card>
-        <h2 className="mb-1 font-semibold">2. Pokladní certifikát</h2>
-        <p className="mb-3 text-sm text-zinc-500">
-          Soubor .p12 vygenerujete v portálu MOJE daně → DIS+. Ukládá se zašifrovaný.
-        </p>
-        {profile?.hasCertificate && profile.certValidTo && (
-          <div className="mb-3 rounded-xl bg-zinc-50 p-3 text-sm dark:bg-zinc-800">
-            <div className="font-medium">Nahraný certifikát</div>
-            <div className="break-words text-zinc-600 dark:text-zinc-400">{profile.certSubject}</div>
-            <div className="mt-1">
-              Platný {profile.certValidFrom?.toLocaleDateString("cs-CZ")} – {profile.certValidTo.toLocaleDateString("cs-CZ")}
+      <Section
+        title="Pokladní certifikát"
+        description={
+          <>
+            Soubor .p12 vygenerujete v portálu MOJE daně → DIS+. Ukládá se zašifrovaný, heslo se nikde nezobrazuje.
+          </>
+        }
+      >
+        <Card className="p-5">
+          {profile?.hasCertificate && profile.certValidTo && (
+            <div className="mb-5 rounded-lg bg-zinc-50 p-4 text-sm dark:bg-zinc-800">
+              <div className="font-medium">Nahraný certifikát</div>
+              <div className="mt-1 break-words text-zinc-600 dark:text-zinc-400">{profile.certSubject}</div>
+              <div className="mt-1">
+                Platný {profile.certValidFrom?.toLocaleDateString("cs-CZ")} – {profile.certValidTo.toLocaleDateString("cs-CZ")}
+              </div>
+              {profile.environment === "production" && playgroundCert && (
+                <p className="mt-2 font-medium text-red-700 dark:text-red-400">
+                  Toto je testovací certifikát, produkční EET jej odmítne. Nahrajte produkční certifikát.
+                </p>
+              )}
             </div>
-            {profile.environment === "production" && playgroundCert && (
-              <p className="mt-2 font-medium text-red-700 dark:text-red-400">
-                Toto je testovací certifikát, produkční EET jej odmítne. Nahrajte produkční certifikát.
-              </p>
-            )}
-          </div>
-        )}
-        {profile ? <CertificateForm /> : <p className="text-sm text-zinc-500">Nejdřív uložte údaje poplatníka.</p>}
-      </Card>
+          )}
+          {profile ? <CertificateForm /> : <p className="text-sm text-zinc-500">Nejdřív uložte údaje poplatníka výše.</p>}
+        </Card>
+      </Section>
 
       {profile?.hasCertificate && (
-        <Card>
-          <h2 className="mb-1 font-semibold">3. Test spojení</h2>
-          <p className="mb-3 text-sm text-zinc-500">
-            Odešle zprávu v ověřovacím režimu – EET ji zkontroluje, ale nezaeviduje.
-          </p>
-          <TestConnection />
-          {tests.length > 0 && (
-            <ul className="mt-4 space-y-1 text-sm">
-              {tests.map((t) => (
-                <li key={t.id} className="flex flex-wrap gap-x-2 text-zinc-600 dark:text-zinc-400">
-                  <span>{formatPragueDisplay(t.sentAt)}</span>
-                  <span>{t.environment === "playground" ? "Playground" : "Produkce"}</span>
-                  <span className={t.errorCode === 0 ? "text-emerald-700" : "text-red-700"}>
-                    {t.errorCode === 0 ? "OK" : (t.errorText ?? t.responseKind)}
-                  </span>
-                  <Link className="underline" href={`/submissions/${t.id}`}>
-                    detail
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Card>
+        <Section title="Test spojení" description="Odešle zprávu v ověřovacím režimu – EET ji zkontroluje, ale nezaeviduje.">
+          <Card className="p-5">
+            <TestConnection />
+            {tests.length > 0 && (
+              <table className="mt-5 w-full text-sm">
+                <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
+                  {tests.map((t) => (
+                    <tr key={t.id}>
+                      <td className="py-2 pr-3 text-zinc-500">{formatPragueDisplay(t.sentAt)}</td>
+                      <td className="py-2 pr-3">{t.environment === "playground" ? "Testovací" : "Produkce"}</td>
+                      <td className={`py-2 pr-3 ${t.errorCode === 0 ? "text-emerald-700" : "text-red-700"}`}>
+                        {t.errorCode === 0 ? "OK" : (t.errorText ?? t.responseKind)}
+                      </td>
+                      <td className="py-2 text-right">
+                        <Link className="text-teal-700 hover:underline dark:text-teal-400" href={`/submissions/${t.id}`}>
+                          XML
+                        </Link>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </Card>
+        </Section>
       )}
     </div>
   );

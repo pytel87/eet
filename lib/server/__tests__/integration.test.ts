@@ -53,6 +53,7 @@ describe.runIf(enabled)("server integration", async () => {
         environment: "playground",
         receiptHeader: "",
         receiptShowPok: true,
+        bankIban: "CZ6508000000192000145399",
       });
       await svc.saveCertificate(id, p12(eic), "aaaa1111");
       await sales.createService(id, { name: `Hygiena ${id}`, price: "1200" });
@@ -178,7 +179,7 @@ describe.runIf(enabled)("server integration", async () => {
   });
 
   it("CSV/list totals match the per-method totals", async () => {
-    await sales.createSale(A, { items: [{ serviceId: null, name: "x", unitPriceHalere: 33333, qty: 3 }], paymentMethod: "card" });
+    await sales.createSale(A, { items: [{ serviceId: null, name: "x", unitPriceHalere: 33333, qty: 3 }], paymentMethod: "qr" });
     await sales.createSale(A, { items: [{ serviceId: null, name: "y", unitPriceHalere: 1, qty: 1 }], paymentMethod: "qr" });
     const f = resolveFilter({ range: "all" });
     const [rows, totals] = await Promise.all([sales.listSales(A, f), sales.salesTotals(A, f)]);
@@ -187,6 +188,108 @@ describe.runIf(enabled)("server integration", async () => {
     expect(totals.count).toBe(rows.length);
     const byMethod = Object.values(totals.byMethod).reduce((s, m) => s + parseAmount(m.total), 0);
     expect(byMethod).toBe(sum);
+  });
+
+  describe("storno", () => {
+    const twoItems = (userId: string) =>
+      sales.createSale(userId, {
+        items: [
+          { serviceId: null, name: "Hygiena", unitPriceHalere: 120000, qty: 1 },
+          { serviceId: null, name: "Kontrola", unitPriceHalere: 45050, qty: 2 },
+        ],
+        paymentMethod: "cash",
+      });
+    const items = async (userId: string, id: string) => (await sales.getSale(userId, id))!.items;
+
+    it("full storno creates a linked negative sale with its own receipt number", async () => {
+      fakeBody = `<?xml version="1.0"?><soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns:eet="http://fs.gov.cz/eet/schema/v4"><soapenv:Body><eet:Odpoved><eet:Hlavicka/><eet:Chyba kod="-1">Docasna chyba</eet:Chyba></eet:Odpoved></soapenv:Body></soapenv:Envelope>`;
+      const orig = await twoItems(A);
+      const its = await items(A, orig.id);
+      const st = await sales.createStorno(A, orig.id, { items: its.map((i) => ({ itemId: i.id, qty: i.qty })), paymentMethod: "cash" });
+      expect(st.totalCzk).toBe("-2101.00");
+      expect(st.receiptNo).not.toBe(orig.receiptNo);
+
+      const after = await sales.getSale(A, orig.id);
+      expect(after!.refundable).toBe(false);
+      expect(after!.stornos.map((x) => x.id)).toEqual([st.id]);
+      const stSale = await sales.getSale(A, st.id);
+      expect(stSale!.original).toEqual({ id: orig.id, receiptNo: orig.receiptNo });
+      expect(stSale!.refundable).toBe(false); // a storno can't be stornoed
+
+      await svc.submitSale(st.id);
+      const [sub] = await sales.getSubmissions(A, st.id);
+      expect(sub.requestXml).toContain('celk_trzba="-2101.00"');
+      expect(sub.requestXml).toContain(`porad_cis="${st.receiptNo}"`);
+
+      await expect(sales.createStorno(A, orig.id, { items: [{ itemId: its[0].id, qty: 1 }], paymentMethod: "cash" })).rejects.toThrow(
+        /nelze vrátit/,
+      );
+      await expect(sales.createStorno(A, st.id, { items: [{ itemId: stSale!.items[0].id, qty: 1 }], paymentMethod: "cash" })).rejects.toThrow(
+        /Storno nelze stornovat/,
+      );
+    });
+
+    it("partial stornos are limited to the remaining quantity", async () => {
+      const orig = await twoItems(A);
+      const kontrola = (await items(A, orig.id)).find((i) => i.nameSnapshot === "Kontrola")!;
+      const s1 = await sales.createStorno(A, orig.id, { items: [{ itemId: kontrola.id, qty: 1 }], paymentMethod: "qr" });
+      expect(s1.totalCzk).toBe("-450.50");
+      expect((await items(A, orig.id)).find((i) => i.id === kontrola.id)!.refundedQty).toBe(1);
+      await expect(sales.createStorno(A, orig.id, { items: [{ itemId: kontrola.id, qty: 2 }], paymentMethod: "cash" })).rejects.toThrow(/nelze vrátit/);
+      await sales.createStorno(A, orig.id, { items: [{ itemId: kontrola.id, qty: 1 }], paymentMethod: "cash" });
+      const after = await sales.getSale(A, orig.id);
+      expect(after!.refundable).toBe(true); // Hygiena is still refundable
+      expect(after!.stornos).toHaveLength(2);
+      const listed = (await sales.listSales(A, resolveFilter({ range: "all" }))).find((r) => r.id === orig.id)!;
+      expect(listed.refundedCzk).toBe("-901.00");
+    });
+
+    it("concurrent stornos of the same item can't both succeed", async () => {
+      const orig = await twoItems(A);
+      const its = await items(A, orig.id);
+      const req = { items: its.map((i) => ({ itemId: i.id, qty: i.qty })), paymentMethod: "cash" as const };
+      const results = await Promise.allSettled([sales.createStorno(A, orig.id, req), sales.createStorno(A, orig.id, req)]);
+      expect(results.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+    });
+
+    it("another user can't storno my sale", async () => {
+      const orig = await twoItems(A);
+      const its = await items(A, orig.id);
+      await expect(sales.createStorno(B, orig.id, { items: [{ itemId: its[0].id, qty: 1 }], paymentMethod: "cash" })).rejects.toThrow(
+        /nenalezena/,
+      );
+    });
+
+    it("regular sales must be positive; QR needs a bank account", async () => {
+      await expect(
+        sales.createSale(A, { items: [{ serviceId: null, name: "x", unitPriceHalere: -100, qty: 1 }], paymentMethod: "cash" }),
+      ).rejects.toThrow(/kladná/);
+      await db.update(schema.eetProfiles).set({ bankIban: null }).where(eq(schema.eetProfiles.userId, B));
+      await expect(
+        sales.createSale(B, { items: [{ serviceId: null, name: "x", unitPriceHalere: 100, qty: 1 }], paymentMethod: "qr" }),
+      ).rejects.toThrow(/bankovní účet/);
+      await db.update(schema.eetProfiles).set({ bankIban: "CZ6508000000192000145399" }).where(eq(schema.eetProfiles.userId, B));
+    });
+  });
+
+  it("customer data: stored, copied to storno, searchable without diacritics, isolated", async () => {
+    const s = await sales.createSale(A, {
+      items: [{ serviceId: null, name: "Hygiena", unitPriceHalere: 120000, qty: 1 }],
+      paymentMethod: "cash",
+      customer: { name: "Jana Nováková", id: "1.2.1980" },
+    });
+    const its = (await sales.getSale(A, s.id))!.items;
+    const st = await sales.createStorno(A, s.id, { items: [{ itemId: its[0].id, qty: 1 }], paymentMethod: "cash" });
+    expect(await sales.getSale(A, st.id)).toMatchObject({ customerName: "Jana Nováková", customerId: "1.2.1980" });
+
+    const found = await sales.listSales(A, resolveFilter({ range: "all", q: "novakova" }));
+    expect(found.map((r) => r.id).sort()).toEqual([s.id, st.id].sort());
+    expect(await sales.listSales(A, resolveFilter({ range: "all", q: "100%" }))).toEqual([]);
+    expect(await sales.listSales(B, resolveFilter({ range: "all", q: "novakova" }))).toEqual([]);
+
+    await sales.updateCustomer(A, s.id, { name: "Jana Nová", id: "" });
+    expect(await sales.getSale(A, s.id)).toMatchObject({ customerName: "Jana Nová", customerId: null });
+    await expect(sales.updateCustomer(B, s.id, { name: "x" })).rejects.toThrow(/nenalezena/);
   });
 
   describe.runIf(live)("live playground", () => {
@@ -211,6 +314,16 @@ describe.runIf(enabled)("server integration", async () => {
       expect(subs[1]).toMatchObject({ responseKind: "network", firstSend: true });
       expect(subs[0].uuidZpravy).not.toBe(subs[1].uuidZpravy);
       expect((await sales.listSales(A, resolveFilter({ range: "all" }))).filter((r) => r.receiptNo === s.receiptNo)).toHaveLength(1);
+    });
+
+    it("a storno (negative amount) is accepted by the Playground", async () => {
+      delete process.env.EET_ENDPOINT_URL_PLAYGROUND;
+      const orig = await sale(B, 50000);
+      expect((await svc.submitSale(orig.id)).status).toBe("confirmed");
+      const its = (await sales.getSale(B, orig.id))!.items;
+      const st = await sales.createStorno(B, orig.id, { items: [{ itemId: its[0].id, qty: 1 }], paymentMethod: "cash" });
+      const r = await svc.submitSale(st.id);
+      expect(r.status).toBe("confirmed");
     });
 
     it("test connection (verification mode) succeeds", async () => {

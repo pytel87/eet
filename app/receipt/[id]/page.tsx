@@ -4,8 +4,10 @@ import { notFound } from "next/navigation";
 import { getProfile } from "@/lib/server/eet-service";
 import { getSale } from "@/lib/server/sales";
 import { requireUser } from "@/lib/server/session";
+import { formatIban } from "@/lib/qr-platba";
+import { qrForSale } from "@/lib/server/qr";
 import { formatCzk, formatPragueDisplay } from "@/lib/time";
-import { PAYMENT_LABEL, btn } from "../../ui";
+import { PAYMENT_LABEL, REFUND_LABEL, btn } from "../../ui";
 import { PrintButton } from "./print-button";
 
 export const metadata: Metadata = { title: "Účtenka" };
@@ -16,11 +18,13 @@ export default async function ReceiptPage({ params }: PageProps<"/receipt/[id]">
   const [sale, profile] = await Promise.all([getSale(user.id, id), getProfile(user.id)]);
   if (!sale) notFound();
   const showPok = profile?.receiptShowPok ?? true;
+  const isStorno = !!sale.stornoOfSaleId;
+  const qr = await qrForSale(sale, profile);
 
   return (
-    <main className="mx-auto w-full max-w-sm px-4 py-6 print:max-w-none print:p-0">
+    <main className="mx-auto w-full max-w-sm px-4 py-8 print:max-w-none print:p-0">
       <div className="no-print mb-4 flex gap-2">
-        <Link href={`/sales/${sale.id}`} className={btn.small}>
+        <Link href={`/sales/${sale.id}`} className={btn.secondary}>
           ← Zpět
         </Link>
         <PrintButton />
@@ -30,7 +34,9 @@ export default async function ReceiptPage({ params }: PageProps<"/receipt/[id]">
       <article className="rounded-lg bg-white p-5 font-mono text-[13px] leading-relaxed text-black shadow print:rounded-none print:p-0 print:shadow-none">
         {profile?.receiptHeader && <header className="mb-3 whitespace-pre-line text-center">{profile.receiptHeader}</header>}
         <div className="mb-3 border-b border-dashed border-zinc-400 pb-2 text-center font-bold">
-          {sale.eetEnvironment === "playground" ? "TESTOVACÍ ÚČTENKA – NEPLATNÁ" : "Účtenka"} č. {sale.receiptNo}
+          {sale.eetEnvironment === "playground" && <div>TESTOVACÍ – NEPLATNÁ</div>}
+          {isStorno ? "Storno účtenka" : "Účtenka"} č. {sale.receiptNo}
+          {isStorno && sale.original && <div className="font-normal">k účtence č. {sale.original.receiptNo}</div>}
         </div>
 
         <table className="w-full">
@@ -56,13 +62,38 @@ export default async function ReceiptPage({ params }: PageProps<"/receipt/[id]">
           <span>{formatCzk(sale.totalCzk)}</span>
         </div>
         <div className="flex justify-between">
-          <span>Platba</span>
-          <span>{PAYMENT_LABEL[sale.paymentMethod]}</span>
+          <span>{isStorno ? "Vráceno" : "Platba"}</span>
+          <span>{(isStorno ? REFUND_LABEL : PAYMENT_LABEL)[sale.paymentMethod]}</span>
         </div>
         <div className="flex justify-between">
           <span>Datum</span>
           <span>{formatPragueDisplay(sale.soldAt)}</span>
         </div>
+
+        {(sale.customerName || sale.customerId) && (
+          <section className="mt-3 border-t border-dashed border-zinc-400 pt-2">
+            <div className="flex justify-between gap-2">
+              <span>Pacient</span>
+              <span className="text-right">{sale.customerName}</span>
+            </div>
+            {sale.customerId && (
+              <div className="flex justify-between gap-2">
+                <span>Nar. / č. pojištěnce</span>
+                <span className="text-right">{sale.customerId}</span>
+              </div>
+            )}
+            <div className="mt-8 border-t border-zinc-400 pt-1 text-center text-[11px]">Razítko a podpis poskytovatele</div>
+          </section>
+        )}
+
+        {qr && (
+          <section className="mt-3 border-t border-dashed border-zinc-400 pt-3 text-center">
+            <div className="text-xs font-bold">QR platba</div>
+            <div className="mx-auto my-2 h-40 w-40 [&>svg]:h-full [&>svg]:w-full" dangerouslySetInnerHTML={{ __html: qr.svg }} />
+            <div className="text-[11px]">{formatIban(qr.iban)}</div>
+            {qr.vs && <div className="text-[11px]">VS {qr.vs}</div>}
+          </section>
+        )}
 
         <EetBlock
           showPok={showPok}

@@ -44,6 +44,7 @@ export async function getProfile(userId: string) {
       certValidTo: eetProfiles.certValidTo,
       receiptHeader: eetProfiles.receiptHeader,
       receiptShowPok: eetProfiles.receiptShowPok,
+      bankIban: eetProfiles.bankIban,
       updatedAt: eetProfiles.updatedAt,
     })
     .from(eetProfiles)
@@ -61,6 +62,7 @@ export async function saveProfileSettings(
     environment: EetEnvironment;
     receiptHeader: string;
     receiptShowPok: boolean;
+    bankIban: string | null;
   },
 ) {
   if (s.environment === "production" && !productionAllowed())

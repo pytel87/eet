@@ -4,7 +4,7 @@ import { btn } from "../../ui";
 
 export function PrintButton() {
   return (
-    <button className={btn.small} onClick={() => window.print()}>
+    <button className={btn.secondary} onClick={() => window.print()}>
       Tisk / PDF
     </button>
   );

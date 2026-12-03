@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  type AnyPgColumn,
   bigint,
   boolean,
   customType,
@@ -102,6 +103,8 @@ export const eetProfiles = pgTable("eet_profiles", {
   receiptHeader: text("receipt_header").notNull().default(""),
   /** Whether receipts show the EET codes (POK). Pending the final legal requirement. */
   receiptShowPok: boolean("receipt_show_pok").notNull().default(true),
+  /** Account for QR payments (QR Platba / SPAYD), stored as IBAN. */
+  bankIban: text("bank_iban"),
   updatedAt: tstz("updated_at").notNull().defaultNow(),
 });
 
@@ -136,6 +139,10 @@ export const sales = pgTable(
     pok: text("pok"),
     eetConfirmedAt: tstz("eet_confirmed_at"),
     note: text("note"),
+    /** Optional patient identification for health-insurance reimbursement. Printed on the receipt, never sent to EET. */
+    customerName: text("customer_name"),
+    /** Date of birth or insurance number, as the insurer requires. */
+    customerId: text("customer_id"),
     createdAt: tstz("created_at").notNull().defaultNow(),
     // Snapshot of the EET identity at the time of sale: resends must carry identical
     // values (spec §4 uniqueness), even if the user later edits her settings.
@@ -149,9 +156,12 @@ export const sales = pgTable(
     eetLockedUntil: tstz("eet_locked_until"),
     eetLastError: text("eet_last_error"),
     eetWarnings: jsonb("eet_warnings").$type<{ code: number; text: string }[]>(),
+    /** Set on a storno (negative sale): the sale it refunds/corrects. EET itself has no such link. */
+    stornoOfSaleId: uuid("storno_of_sale_id").references((): AnyPgColumn => sales.id, { onDelete: "restrict" }),
   },
   (t) => [
     uniqueIndex("sales_user_receipt_uq").on(t.userId, t.receiptNo),
+    index("sales_storno_idx").on(t.stornoOfSaleId),
     index("sales_user_sold_idx").on(t.userId, t.soldAt),
     index("sales_pending_idx").on(t.eetNextAttemptAt).where(sql`${t.eetStatus} = 'pending'`),
   ],
@@ -168,8 +178,10 @@ export const saleItems = pgTable(
     nameSnapshot: text("name_snapshot").notNull(),
     unitPriceCzk: czk("unit_price_czk").notNull(),
     qty: integer("qty").notNull(),
+    /** On storno items: the original item being refunded (limits refundable quantity). */
+    stornoOfItemId: uuid("storno_of_item_id").references((): AnyPgColumn => saleItems.id, { onDelete: "restrict" }),
   },
-  (t) => [index("sale_items_sale_idx").on(t.saleId)],
+  (t) => [index("sale_items_sale_idx").on(t.saleId), index("sale_items_storno_idx").on(t.stornoOfItemId)],
 );
 
 export const eetSubmissions = pgTable(

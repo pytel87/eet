@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { getSubmission } from "@/lib/server/sales";
 import { requireUser } from "@/lib/server/session";
 import { formatPragueDisplay } from "@/lib/time";
-import { Card, PageTitle } from "../../../ui";
+import { Card, PageHeader } from "../../../ui";
 
 export const metadata: Metadata = { title: "Zpráva EET" };
 
@@ -23,8 +23,8 @@ export default async function SubmissionPage({ params }: PageProps<"/submissions
   if (!s) notFound();
   return (
     <div className="space-y-4">
-      <PageTitle>Zpráva EET</PageTitle>
-      <Card className="text-sm">
+      <PageHeader title="Zpráva EET" />
+      <Card className="p-5 text-sm">
         <div>
           {formatPragueDisplay(s.sentAt)} · {s.environment} · {s.verification ? "ověřovací režim" : s.firstSend ? "první odeslání" : "opakované odeslání"}
         </div>
@@ -38,11 +38,11 @@ export default async function SubmissionPage({ params }: PageProps<"/submissions
           </Link>
         )}
       </Card>
-      <Card>
+      <Card className="p-5">
         <h2 className="mb-2 font-semibold">Požadavek</h2>
         <pre className="overflow-x-auto whitespace-pre text-xs">{pretty(s.requestXml)}</pre>
       </Card>
-      <Card>
+      <Card className="p-5">
         <h2 className="mb-2 font-semibold">Odpověď</h2>
         <pre className="overflow-x-auto whitespace-pre text-xs">{s.responseXml ? pretty(s.responseXml) : (s.errorText ?? "–")}</pre>
       </Card>

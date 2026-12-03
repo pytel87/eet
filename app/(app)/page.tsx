@@ -15,8 +15,9 @@ export default async function NewSalePage() {
 
   if (!profile?.hasCertificate)
     return (
-      <div className="py-10 text-center">
-        <p className="mb-4 text-zinc-600 dark:text-zinc-400">Než začnete prodávat, nastavte EET.</p>
+      <div className="mx-auto max-w-md py-16 text-center">
+        <h1 className="text-xl font-semibold">Vítejte v pokladně</h1>
+        <p className="mb-6 mt-2 text-zinc-500">Než začnete prodávat, vyplňte údaje pro EET a nahrajte certifikát.</p>
         <Link href="/settings" className={btn.primary}>
           Otevřít nastavení
         </Link>
@@ -27,6 +28,7 @@ export default async function NewSalePage() {
     <SaleForm
       services={services.map((s) => ({ id: s.id, name: s.name, priceHalere: parseAmount(s.priceCzk) }))}
       environment={profile.environment}
+      hasBankAccount={!!profile.bankIban}
     />
   );
 }

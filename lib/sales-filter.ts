@@ -11,6 +11,9 @@ export interface ResolvedFilter {
   from: Date;
   to: Date; // exclusive
   status?: (typeof STATUSES)[number];
+  /** Search in receipt number / customer, LIKE wildcards escaped. */
+  q?: string;
+  qRaw: string;
   query: string;
 }
 
@@ -49,11 +52,23 @@ export function resolveFilter(params: Record<string, string | string[] | undefin
   }
 
   const status = (STATUSES as readonly string[]).includes(get("status")) ? (get("status") as ResolvedFilter["status"]) : undefined;
+  const qRaw = get("q").trim().slice(0, 50);
   const q = new URLSearchParams({ range });
   if (range === "custom") {
     q.set("from", fromDay);
     q.set("to", toDay);
   }
   if (status) q.set("status", status);
-  return { range, fromDay, toDay, from: startOfPragueDay(fromDay), to: startOfPragueDay(addDays(toDay, 1)), status, query: q.toString() };
+  if (qRaw) q.set("q", qRaw);
+  return {
+    range,
+    fromDay,
+    toDay,
+    from: startOfPragueDay(fromDay),
+    to: startOfPragueDay(addDays(toDay, 1)),
+    status,
+    q: qRaw ? qRaw.replace(/[\\%_]/g, "\\$&") : undefined,
+    qRaw,
+    query: q.toString(),
+  };
 }

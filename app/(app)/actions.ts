@@ -5,6 +5,8 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { CertificateError, PATTERNS } from "@/lib/eet";
+import { normalizeAccount } from "@/lib/qr-platba";
+import { qrForSale, type QrPayment } from "@/lib/server/qr";
 import { auth } from "@/lib/server/auth";
 import {
   getProfile,
@@ -18,13 +20,17 @@ import {
 import {
   SaleError,
   createSale,
+  createStorno,
   createService,
   deleteService,
   getSale,
   moveService,
   serviceInput,
   updateService,
+  updateCustomer,
+  type CustomerInput,
   type SaleInput,
+  type StornoInput,
 } from "@/lib/server/sales";
 import { requireUser } from "@/lib/server/session";
 
@@ -38,12 +44,12 @@ export async function signOutAction() {
 // ── Sale ────────────────────────────────────────────────────────────────────
 
 export type CreateSaleResult =
-  | { ok: true; saleId: string; receiptNo: string; eet: SubmitOutcome }
+  | { ok: true; saleId: string; receiptNo: string; totalCzk: string; eet: SubmitOutcome; qr: QrPayment | null }
   | { ok: false; error: string };
 
 export async function createSaleAction(input: SaleInput): Promise<CreateSaleResult> {
   const user = await requireUser();
-  let sale: { id: string; receiptNo: string };
+  let sale: { id: string; receiptNo: string; totalCzk: string };
   try {
     // 1) commit the sale + receipt number, 2) only then talk to EET
     sale = await createSale(user.id, input);
@@ -61,7 +67,43 @@ export async function createSaleAction(input: SaleInput): Promise<CreateSaleResu
     eet = { status: "pending", message: "Odeslání se nepodařilo, zkusíme to znovu automaticky." };
   }
   revalidatePath("/", "layout");
-  return { ok: true, saleId: sale.id, receiptNo: sale.receiptNo, eet };
+  const qr = input.paymentMethod === "qr" ? await qrForSale({ ...sale, paymentMethod: "qr" }, await getProfile(user.id)) : null;
+  return { ok: true, saleId: sale.id, receiptNo: sale.receiptNo, totalCzk: sale.totalCzk, eet, qr };
+}
+
+export async function createStornoAction(saleId: string, input: StornoInput): Promise<CreateSaleResult> {
+  const user = await requireUser();
+  let storno: { id: string; receiptNo: string; totalCzk: string };
+  try {
+    storno = await createStorno(user.id, saleId, input);
+  } catch (e) {
+    if (e instanceof SaleError) return { ok: false, error: e.message };
+    if (e instanceof z.ZodError) return { ok: false, error: e.issues[0]?.message ?? "Neplatné údaje storna." };
+    throw e;
+  }
+  let eet: SubmitOutcome;
+  try {
+    eet = await submitSale(storno.id, { timeoutMs: 8000 });
+  } catch (e) {
+    console.error("[eet] submit after storno failed", e);
+    eet = { status: "pending", message: "Odeslání se nepodařilo, zkusíme to znovu automaticky." };
+  }
+  revalidatePath("/", "layout");
+  return { ok: true, saleId: storno.id, receiptNo: storno.receiptNo, totalCzk: storno.totalCzk, eet, qr: null };
+}
+
+export async function updateCustomerAction(saleId: string, input: CustomerInput): Promise<FormState> {
+  const user = await requireUser();
+  try {
+    await updateCustomer(user.id, saleId, input);
+  } catch (e) {
+    if (e instanceof SaleError) return { error: e.message };
+    if (e instanceof z.ZodError) return { error: "Příliš dlouhý údaj." };
+    throw e;
+  }
+  revalidatePath(`/sales/${saleId}`);
+  revalidatePath(`/receipt/${saleId}`);
+  return { ok: true, message: "Uloženo." };
 }
 
 export async function resendSaleAction(saleId: string): Promise<SubmitOutcome | { status: "not_found" }> {
@@ -127,6 +169,7 @@ const settingsInput = z.object({
   environment: z.enum(["playground", "production"]),
   receiptHeader: z.string().trim().max(500),
   receiptShowPok: z.boolean(),
+  bankAccount: z.string().trim().max(50),
 });
 
 export async function saveSettingsAction(_: FormState, form: FormData): Promise<FormState> {
@@ -138,13 +181,17 @@ export async function saveSettingsAction(_: FormState, form: FormData): Promise<
     environment: form.get("environment"),
     receiptHeader: form.get("receiptHeader") ?? "",
     receiptShowPok: form.get("receiptShowPok") === "on",
+    bankAccount: form.get("bankAccount") ?? "",
   });
   if (!parsed.success) return { error: parsed.error.issues[0].message };
+  const { bankAccount, ...settings } = parsed.data;
+  const bankIban = bankAccount ? normalizeAccount(bankAccount) : null;
+  if (bankAccount && !bankIban) return { error: "Neplatné číslo účtu. Zadejte např. 19-2000145399/0800 nebo IBAN." };
   if (parsed.data.environment === "production" && !productionAllowed())
     return { error: "Produkční prostředí je v tomto nasazení vypnuté (EET_ENV=playground)." };
 
   const before = await getProfile(user.id);
-  await saveProfileSettings(user.id, parsed.data);
+  await saveProfileSettings(user.id, { ...settings, bankIban });
   revalidatePath("/", "layout");
   if (before?.hasCertificate && before.eic !== parsed.data.eic)
     return { ok: true, message: "Uloženo. EIČ se změnilo – nahrajte certifikát vydaný pro nové EIČ." };
