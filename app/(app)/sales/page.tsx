@@ -84,7 +84,7 @@ export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
         <form className="grid grid-cols-2 gap-2 sm:flex sm:items-center" action="/sales">
           <div className="relative col-span-2 sm:w-72">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
-            <input className={`${input} pl-9`} name="q" defaultValue={f.qRaw} placeholder="Pacient nebo č. účtenky" aria-label="Hledat" />
+            <input className={`${input} pl-9`} name="q" defaultValue={f.qRaw} placeholder="Odběratel nebo č. účtenky" aria-label="Hledat" />
           </div>
           <input type="hidden" name="range" value="custom" />
           <input className={`${input} sm:w-40!`} type="date" name="from" defaultValue={f.fromDay} aria-label="Od" />
@@ -143,7 +143,7 @@ export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
                         </div>
                       )}
                       <div className="truncate text-zinc-600 dark:text-zinc-400">{s.itemsSummary}</div>
-                      {s.customerName && <div className="truncate text-xs text-zinc-500">Pacient: {s.customerName}</div>}
+                      {s.customer && <div className="truncate text-xs text-zinc-500">Odběratel: {s.customer.replace(/\s*\n\s*/g, ", ")}</div>}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3">{(s.stornoOfSaleId ? REFUND_LABEL : PAYMENT_LABEL)[s.paymentMethod]}</td>
                     <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">
@@ -170,7 +170,7 @@ export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
                     </div>
                     <div className="truncate text-xs text-zinc-500">
                       {formatPragueDisplay(s.soldAt)} · {(s.stornoOfSaleId ? REFUND_LABEL : PAYMENT_LABEL)[s.paymentMethod]}
-                      {s.customerName && ` · ${s.customerName}`}
+                      {s.customer && ` · ${s.customer.split("\n")[0]}`}
                     </div>
                   </div>
                   <div className="text-right">

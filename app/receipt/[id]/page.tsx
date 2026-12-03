@@ -86,18 +86,10 @@ function ScreenSlip({ sale, profile, qr }: Props) {
         <span>{formatPragueDisplay(sale.soldAt)}</span>
       </div>
 
-      {(sale.customerName || sale.customerId) && (
+      {sale.customer && (
         <section className="mt-3 border-t border-dashed border-zinc-400 pt-2">
-          <div className="flex justify-between gap-2">
-            <span>Pacient</span>
-            <span className="text-right">{sale.customerName}</span>
-          </div>
-          {sale.customerId && (
-            <div className="flex justify-between gap-2">
-              <span>Nar. / č. pojištěnce</span>
-              <span className="text-right">{sale.customerId}</span>
-            </div>
-          )}
+          <div>Odběratel:</div>
+          <div className="whitespace-pre-line">{sale.customer}</div>
           <div className="mt-8 border-t border-zinc-400 pt-1 text-center text-[11px]">Razítko a podpis poskytovatele</div>
         </section>
       )}
@@ -138,7 +130,7 @@ function PokLine({ sale }: { sale: Sale }) {
 
 function PrintDocument({ sale, profile, qr }: Props) {
   const [sellerName, ...sellerRest] = (profile?.receiptHeader ?? "").split("\n");
-  const hasCustomer = !!(sale.customerName || sale.customerId);
+  const hasCustomer = !!sale.customer;
   const isStorno = !!sale.stornoOfSaleId;
 
   return (
@@ -175,11 +167,8 @@ function PrintDocument({ sale, profile, qr }: Props) {
         </div>
         {hasCustomer && (
           <div>
-            <dt className="text-[8.5pt] font-semibold uppercase tracking-wider text-zinc-600">Pacient</dt>
-            <dd className="mt-0.5">
-              {sale.customerName}
-              {sale.customerId && <div>nar. / č. pojištěnce: {sale.customerId}</div>}
-            </dd>
+            <dt className="text-[8.5pt] font-semibold uppercase tracking-wider text-zinc-600">Odběratel</dt>
+            <dd className="mt-0.5 whitespace-pre-line">{sale.customer}</dd>
           </div>
         )}
       </dl>

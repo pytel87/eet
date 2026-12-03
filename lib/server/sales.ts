@@ -78,10 +78,7 @@ export async function deleteService(userId: string, id: string) {
 // ── Creating a sale ─────────────────────────────────────────────────────────
 
 /** Optional patient identification for insurance reimbursement (not part of the EET message). */
-export const customerInput = z.object({
-  name: z.string().trim().max(100).optional(),
-  id: z.string().trim().max(40).optional(),
-});
+export const customerInput = z.string().trim().max(300, "Údaje odběratele jsou příliš dlouhé (max. 300 znaků).");
 export type CustomerInput = z.infer<typeof customerInput>;
 
 /** Payment methods offered for new sales (card is kept in the DB enum only for old data). */
@@ -128,7 +125,7 @@ async function insertSale(
     note?: string;
     soldAt: Date;
     stornoOfSaleId?: string;
-    customer?: { name?: string | null; id?: string | null };
+    customer?: string | null;
   },
 ) {
   const [profile] = await tx
@@ -174,8 +171,7 @@ async function insertSale(
       idJednotky: profile.idJednotky,
       idPokl: profile.idPokl,
       stornoOfSaleId: s.stornoOfSaleId ?? null,
-      customerName: s.customer?.name || null,
-      customerId: s.customer?.id || null,
+      customer: s.customer || null,
     })
     .returning({ id: sales.id, receiptNo: sales.receiptNo, totalCzk: sales.totalCzk });
 
@@ -273,17 +269,17 @@ export async function createStorno(userId: string, originalId: string, input: St
       note: parsed.note,
       soldAt: at,
       stornoOfSaleId: originalId,
-      customer: { name: original.customerName, id: original.customerId },
+      customer: original.customer,
     });
   });
 }
 
 /** Customer data isn't reported to EET, so it can be added or corrected at any time. */
 export async function updateCustomer(userId: string, saleId: string, input: CustomerInput) {
-  const c = customerInput.parse(input);
+  const customer = customerInput.parse(input);
   const updated = await db
     .update(sales)
-    .set({ customerName: c.name || null, customerId: c.id || null })
+    .set({ customer: customer || null })
     .where(and(eq(sales.id, saleId), eq(sales.userId, userId)))
     .returning({ id: sales.id });
   if (!updated.length) throw new SaleError("Tržba nenalezena.");
@@ -326,8 +322,7 @@ function filterWhere(userId: string, f: SalesFilter) {
     f.q
       ? or(
           ilike(sales.receiptNo, `%${f.q}%`),
-          sql`unaccent(lower(${sales.customerName})) like '%' || unaccent(lower(${f.q})) || '%'`,
-          ilike(sales.customerId, `%${f.q}%`),
+          sql`unaccent(lower(${sales.customer})) like '%' || unaccent(lower(${f.q})) || '%'`,
         )
       : undefined,
   );
@@ -346,8 +341,7 @@ export async function listSales(userId: string, f: SalesFilter) {
       eetEnvironment: sales.eetEnvironment,
       eetLastError: sales.eetLastError,
       stornoOfSaleId: sales.stornoOfSaleId,
-      customerName: sales.customerName,
-      customerId: sales.customerId,
+      customer: sales.customer,
       originalReceiptNo: sql<string | null>`(select o.receipt_no from sales o where o.id = "sales"."storno_of_sale_id")`,
       /** Sum of stornos of this sale (negative), null if none. */
       refundedCzk: sql<string | null>`(select sum(r.total_czk)::text from sales r where r.storno_of_sale_id = "sales"."id")`,

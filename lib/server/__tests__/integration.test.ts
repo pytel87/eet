@@ -277,20 +277,25 @@ describe.runIf(enabled)("server integration", async () => {
     const s = await sales.createSale(A, {
       items: [{ serviceId: null, name: "Hygiena", unitPriceHalere: 120000, qty: 1 }],
       paymentMethod: "cash",
-      customer: { name: "Jana Nováková", id: "1.2.1980" },
+      customer: "Jana Nováková\nnar. 1. 2. 1980, Dlouhá 5, Brno",
     });
     const its = (await sales.getSale(A, s.id))!.items;
     const st = await sales.createStorno(A, s.id, { items: [{ itemId: its[0].id, qty: 1 }], paymentMethod: "cash" });
-    expect(await sales.getSale(A, st.id)).toMatchObject({ customerName: "Jana Nováková", customerId: "1.2.1980" });
+    expect((await sales.getSale(A, st.id))!.customer).toBe("Jana Nováková\nnar. 1. 2. 1980, Dlouhá 5, Brno");
 
     const found = await sales.listSales(A, resolveFilter({ range: "all", q: "novakova" }));
     expect(found.map((r) => r.id).sort()).toEqual([s.id, st.id].sort());
     expect(await sales.listSales(A, resolveFilter({ range: "all", q: "100%" }))).toEqual([]);
     expect(await sales.listSales(B, resolveFilter({ range: "all", q: "novakova" }))).toEqual([]);
+    // any part of the text is searchable, e.g. the address on the second line
+    expect((await sales.listSales(A, resolveFilter({ range: "all", q: "dlouha" }))).map((r) => r.id)).toContain(s.id);
 
-    await sales.updateCustomer(A, s.id, { name: "Jana Nová", id: "" });
-    expect(await sales.getSale(A, s.id)).toMatchObject({ customerName: "Jana Nová", customerId: null });
-    await expect(sales.updateCustomer(B, s.id, { name: "x" })).rejects.toThrow(/nenalezena/);
+    await sales.updateCustomer(A, s.id, "  Jana Nová  ");
+    expect((await sales.getSale(A, s.id))!.customer).toBe("Jana Nová");
+    await sales.updateCustomer(A, s.id, "");
+    expect((await sales.getSale(A, s.id))!.customer).toBeNull();
+    await expect(sales.updateCustomer(A, s.id, "x".repeat(301))).rejects.toThrow();
+    await expect(sales.updateCustomer(B, s.id, "x")).rejects.toThrow(/nenalezena/);
   });
 
   describe("switching from playground to production", () => {

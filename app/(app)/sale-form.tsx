@@ -31,7 +31,7 @@ export function SaleForm({
   const [customName, setCustomName] = useState("");
   const [customPrice, setCustomPrice] = useState("");
   const [customError, setCustomError] = useState<string | null>(null);
-  const [customer, setCustomer] = useState({ name: "", id: "" });
+  const [customer, setCustomer] = useState("");
   const [showCustomer, setShowCustomer] = useState(false);
   const [result, setResult] = useState<CreateSaleResult | null>(null);
   const [pending, startTransition] = useTransition();
@@ -72,7 +72,7 @@ export function SaleForm({
       const r = await createSaleAction({
         items: lines.map(({ serviceId, name, unitPriceHalere, qty }) => ({ serviceId, name, unitPriceHalere, qty })),
         paymentMethod: method,
-        customer: customer.name.trim() || customer.id.trim() ? { name: customer.name.trim(), id: customer.id.trim() } : undefined,
+        customer: customer.trim() || undefined,
       });
       setResult(r);
     });
@@ -82,7 +82,7 @@ export function SaleForm({
     setLines([]);
     setMethod("cash");
     setResult(null);
-    setCustomer({ name: "", id: "" });
+    setCustomer("");
     setShowCustomer(false);
   }
 
@@ -192,32 +192,26 @@ export function SaleForm({
             {showCustomer ? (
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-sm font-medium">Pacient (pro pojišťovnu)</span>
+                  <span className="text-sm font-medium">Odběratel</span>
                   <button
                     type="button"
                     className="text-xs text-zinc-500 hover:text-zinc-900"
                     onClick={() => {
-                      setCustomer({ name: "", id: "" });
+                      setCustomer("");
                       setShowCustomer(false);
                     }}
                   >
                     Odebrat
                   </button>
                 </div>
-                <input
-                  className={input}
-                  placeholder="Jméno a příjmení"
-                  value={customer.name}
-                  maxLength={100}
+                <textarea
+                  className={`${input} min-h-20 resize-y`}
+                  placeholder={"Jméno a příjmení\nDatum narození, adresa nebo č. pojištěnce"}
+                  value={customer}
+                  maxLength={300}
+                  rows={3}
                   autoFocus
-                  onChange={(e) => setCustomer((c) => ({ ...c, name: e.target.value }))}
-                />
-                <input
-                  className={input}
-                  placeholder="Datum narození / číslo pojištěnce"
-                  value={customer.id}
-                  maxLength={40}
-                  onChange={(e) => setCustomer((c) => ({ ...c, id: e.target.value }))}
+                  onChange={(e) => setCustomer(e.target.value)}
                 />
               </div>
             ) : (
@@ -226,7 +220,7 @@ export function SaleForm({
                 className="flex items-center gap-2 text-sm font-medium text-teal-700 hover:underline dark:text-teal-400"
                 onClick={() => setShowCustomer(true)}
               >
-                <UserRound className="h-4 w-4" /> Přidat údaje pacienta pro pojišťovnu
+                <UserRound className="h-4 w-4" /> Přidat odběratele (např. pro pojišťovnu)
               </button>
             )}
 

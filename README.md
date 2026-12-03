@@ -61,7 +61,7 @@ EET_LIVE=1 pnpm test:db         # + offline → pending → retry → POK agains
 
 - **Payments:** cash and QR (Czech QR Platba / SPAYD) only. The QR code is shown on screen after confirming and printed on the receipt. It uses the account from Nastavení, with the receipt number as the variable symbol. The DB enum keeps `card` for old data.
 - **Storno:** a refund or correction is a new **negative sale** with its own receipt number, reported to EET (FS guidance ch. 4 "Storno a oprava"). Full or partial by item; refundable quantities are enforced under a row lock. To fix a wrong amount, storno the sale and create a correct one. Saved sales are never edited.
-- **Patient identification** (optional, for insurance reimbursement): name and date of birth or insurance number, stored on the sale, printed on the receipt with a signature line, editable later. Never sent to EET. Searchable without diacritics (`unaccent`).
+- **Odběratel** (optional free text, e.g. name with date of birth or address for insurance reimbursement): stored on the sale, printed on the receipt with a signature line, editable later. Never sent to EET. Searchable without diacritics (`unaccent`).
 
 - A sale is committed (with its receipt number `YYYY/NNNN`) **before** the EET call. Temporary failures (network, timeout, HTTP 5xx, `kod=-1`) leave it `pending`. The schedule resends it with backoff (1, 2, 4 … 60 min), a new UUID and `prvni_zaslani=false`. Codes 2–8 → `failed_permanent`.
 - Each sale stores a snapshot of EIČ, premises, register and environment, so resends keep the same uniqueness key (spec §4) even if settings change later.

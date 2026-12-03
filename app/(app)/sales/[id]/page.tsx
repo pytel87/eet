@@ -167,7 +167,7 @@ export default async function SaleDetailPage({ params }: PageProps<"/sales/[id]"
             </div>
           </Card>
 
-          <CustomerCard saleId={sale.id} name={sale.customerName} id={sale.customerId} />
+          <CustomerCard saleId={sale.id} customer={sale.customer} />
 
           {sale.eetWarnings && sale.eetWarnings.length > 0 && (
             <Alert tone="warn">

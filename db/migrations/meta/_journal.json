@@ -36,6 +36,20 @@
       "when": 1796294049088,
       "tag": "0004_unaccent",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796296177889,
+      "tag": "0005_merge_customer",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796296178381,
+      "tag": "0006_drop_customer_id",
+      "breakpoints": true
     }
   ]
 }

@@ -22,7 +22,7 @@ export async function GET(request: Request) {
   const cell = (v: string) => (/[";\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
   const num = (v: string) => v.replace(".", ",");
   const lines = [
-    ["Číslo účtenky", "Datum a čas", "Částka (Kč)", "Platba", "Storno k účtence", "Položky", "Pacient", "Identifikace pacienta", "Stav EET", "POK", "Prostředí"].join(";"),
+    ["Číslo účtenky", "Datum a čas", "Částka (Kč)", "Platba", "Storno k účtence", "Položky", "Odběratel", "Stav EET", "POK", "Prostředí"].join(";"),
     ...rows
       .slice()
       .reverse()
@@ -34,8 +34,7 @@ export async function GET(request: Request) {
           s.stornoOfSaleId ? `vráceno ${REFUND[s.paymentMethod]}` : METHOD[s.paymentMethod],
           s.originalReceiptNo ?? "",
           s.itemsSummary ?? "",
-          s.customerName ?? "",
-          s.customerId ?? "",
+          (s.customer ?? "").replace(/\s*\n\s*/g, ", "),
           STATUS[s.eetStatus],
           s.pok ?? "",
           s.eetEnvironment === "playground" ? "test" : "produkce",

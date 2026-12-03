@@ -139,10 +139,11 @@ export const sales = pgTable(
     pok: text("pok"),
     eetConfirmedAt: tstz("eet_confirmed_at"),
     note: text("note"),
-    /** Optional patient identification for health-insurance reimbursement. Printed on the receipt, never sent to EET. */
-    customerName: text("customer_name"),
-    /** Date of birth or insurance number, as the insurer requires. */
-    customerId: text("customer_id"),
+    /**
+     * Optional free-text patient identification for health-insurance reimbursement
+     * (name + date of birth, address, insurance number…). Printed on the receipt, never sent to EET.
+     */
+    customer: text("customer_name"),
     createdAt: tstz("created_at").notNull().defaultNow(),
     // Snapshot of the EET identity at the time of sale: resends must carry identical
     // values (spec §4 uniqueness), even if the user later edits her settings.
