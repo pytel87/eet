@@ -126,105 +126,103 @@ function PokLine({ sale }: { sale: Sale }) {
   return null;
 }
 
-// ── Print: A4 document ──────────────────────────────────────────────────────
+// ── Print: landscape A5 document (210 × 148 mm) ─────────────────────────────
 
 function PrintDocument({ sale, profile, qr }: Props) {
   const [sellerName, ...sellerRest] = (profile?.receiptHeader ?? "").split("\n");
-  const hasCustomer = !!sale.customer;
   const isStorno = !!sale.stornoOfSaleId;
+  const label = "text-[7pt] font-semibold uppercase tracking-wider text-zinc-600";
 
   return (
-    <article className="hidden text-[10.5pt] leading-snug text-black print:block">
-      {sale.eetEnvironment === "playground" && (
-        <div className="mb-4 border border-black px-3 py-1 text-center text-[9pt] font-bold uppercase tracking-wider">
-          Testovací doklad – neplatný
-        </div>
-      )}
-
+    <article className="hidden text-[9pt] leading-snug text-black print:block">
       {/* Seller | document */}
-      <header className="flex items-start justify-between gap-10 border-b-2 border-black pb-4">
-        <div>
-          {sellerName && <div className="text-[14pt] font-bold">{sellerName}</div>}
-          {sellerRest.length > 0 && <div className="mt-1 whitespace-pre-line">{sellerRest.join("\n")}</div>}
-          <div className="mt-1">DIČ: {sale.eic}</div>
+      <header className="flex items-start justify-between gap-8 border-b-[1.5pt] border-black pb-2.5">
+        <div className="min-w-0">
+          {sellerName && <div className="text-[12pt] font-bold leading-tight">{sellerName}</div>}
+          {sellerRest.length > 0 && <div className="mt-0.5 whitespace-pre-line text-[8.5pt]">{sellerRest.join("\n")}</div>}
+          <div className="text-[8.5pt]">DIČ: {sale.eic}</div>
         </div>
-        <div className="text-right">
-          <div className="text-[18pt] font-bold uppercase tracking-wide">{title(sale)}</div>
-          <div className="mt-1 text-[12pt]">č. {sale.receiptNo}</div>
-          {sale.original && <div className="mt-0.5">k účtence č. {sale.original.receiptNo}</div>}
+        <div className="shrink-0 text-right">
+          {sale.eetEnvironment === "playground" && (
+            <div className="mb-1 inline-block border border-black px-1.5 text-[7pt] font-bold uppercase tracking-wider">Testovací – neplatný</div>
+          )}
+          <div className="text-[14pt] font-bold uppercase leading-tight tracking-wide">{title(sale)}</div>
+          <div className="text-[10pt]">č. {sale.receiptNo}</div>
+          {sale.original && <div className="text-[8.5pt]">k účtence č. {sale.original.receiptNo}</div>}
         </div>
       </header>
 
-      {/* Facts row */}
-      <dl className={`mt-4 grid gap-6 ${hasCustomer ? "grid-cols-3" : "grid-cols-2"}`}>
-        <div>
-          <dt className="text-[8.5pt] font-semibold uppercase tracking-wider text-zinc-600">Datum a čas</dt>
-          <dd className="mt-0.5">{formatPragueDisplay(sale.soldAt)}</dd>
-        </div>
-        <div>
-          <dt className="text-[8.5pt] font-semibold uppercase tracking-wider text-zinc-600">{isStorno ? "Vráceno" : "Způsob platby"}</dt>
-          <dd className="mt-0.5">{paymentLabel(sale)}</dd>
-        </div>
-        {hasCustomer && (
-          <div>
-            <dt className="text-[8.5pt] font-semibold uppercase tracking-wider text-zinc-600">Odběratel</dt>
-            <dd className="mt-0.5 whitespace-pre-line">{sale.customer}</dd>
-          </div>
-        )}
-      </dl>
+      <div className="mt-3 flex gap-6">
+        {/* Left: facts, items, total */}
+        <div className="min-w-0 flex-1">
+          <dl className="grid grid-cols-[auto_auto_1fr] gap-x-6">
+            <div>
+              <dt className={label}>Datum a čas</dt>
+              <dd>{formatPragueDisplay(sale.soldAt)}</dd>
+            </div>
+            <div>
+              <dt className={label}>{isStorno ? "Vráceno" : "Platba"}</dt>
+              <dd>{paymentLabel(sale)}</dd>
+            </div>
+            {sale.customer && (
+              <div className="min-w-0">
+                <dt className={label}>Odběratel</dt>
+                <dd className="whitespace-pre-line">{sale.customer}</dd>
+              </div>
+            )}
+          </dl>
 
-      {/* Items */}
-      <table className="mt-6 w-full border-collapse">
-        <thead>
-          <tr className="border-b border-black text-left text-[8.5pt] uppercase tracking-wider">
-            <th className="py-1.5 font-semibold">Položka</th>
-            <th className="w-20 py-1.5 text-right font-semibold">Množství</th>
-            <th className="w-32 py-1.5 text-right font-semibold">Cena za ks</th>
-            <th className="w-32 py-1.5 text-right font-semibold">Celkem</th>
-          </tr>
-        </thead>
-        <tbody>
-          {sale.items.map((i) => (
-            <tr key={i.id} className="border-b border-zinc-300">
-              <td className="py-1.5 pr-4">{i.nameSnapshot}</td>
-              <td className="py-1.5 text-right tabular-nums">{i.qty}</td>
-              <td className="py-1.5 text-right tabular-nums">{formatCzk(i.unitPriceCzk)}</td>
-              <td className="py-1.5 text-right tabular-nums">{formatCzk(Number(i.unitPriceCzk) * i.qty)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <div className="mt-3 flex justify-end">
-        <div className="flex w-80 items-baseline justify-between border-t-2 border-black pt-2">
-          <span className="font-semibold">{isStorno ? "Celkem vráceno" : "Celkem"}</span>
-          <span className="text-[15pt] font-bold tabular-nums">{formatCzk(sale.totalCzk)}</span>
-        </div>
-      </div>
-
-      {/* QR | EET + signature */}
-      <section className="mt-8 flex items-end justify-between gap-10">
-        {qr ? (
-          <div className="flex items-center gap-4 rounded border border-zinc-400 p-3">
-            <div className="h-[32mm] w-[32mm] shrink-0 [&>svg]:h-full [&>svg]:w-full" dangerouslySetInnerHTML={{ __html: qr.svg }} />
-            <div className="text-[9.5pt]">
-              <div className="font-bold">QR platba</div>
-              <div className="mt-1">Účet: {formatAccount(qr.iban)}</div>
-              <div>Částka: {formatCzk(qr.amountCzk)}</div>
-              {qr.vs && <div>Variabilní symbol: {qr.vs}</div>}
+          <table className="mt-3 w-full border-collapse">
+            <thead>
+              <tr className={`border-b border-black text-left ${label} text-black`}>
+                <th className="py-1 font-semibold">Položka</th>
+                <th className="w-12 py-1 text-right font-semibold">Ks</th>
+                <th className="w-24 py-1 text-right font-semibold">Cena za ks</th>
+                <th className="w-24 py-1 text-right font-semibold">Celkem</th>
+              </tr>
+            </thead>
+            <tbody>
+              {sale.items.map((i) => (
+                <tr key={i.id} className="border-b border-zinc-300">
+                  <td className="py-1 pr-3">{i.nameSnapshot}</td>
+                  <td className="py-1 text-right tabular-nums">{i.qty}</td>
+                  <td className="py-1 text-right tabular-nums">{formatCzk(i.unitPriceCzk)}</td>
+                  <td className="py-1 text-right tabular-nums">{formatCzk(Number(i.unitPriceCzk) * i.qty)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div className="mt-2 flex justify-end">
+            <div className="flex w-64 items-baseline justify-between border-t-[1.5pt] border-black pt-1">
+              <span className="font-semibold">{isStorno ? "Celkem vráceno" : "Celkem"}</span>
+              <span className="text-[13pt] font-bold tabular-nums">{formatCzk(sale.totalCzk)}</span>
             </div>
           </div>
-        ) : (
-          <div />
-        )}
-        {hasCustomer && (
-          <div className="w-64 text-center">
-            <div className="h-16" />
-            <div className="border-t border-black pt-1 text-[9pt]">Razítko a podpis poskytovatele</div>
-          </div>
-        )}
-      </section>
+        </div>
 
-      <footer className="mt-8 border-t border-zinc-400 pt-2 text-[8.5pt] text-zinc-700">
+        {/* Right: QR payment and signature */}
+        {(qr || sale.customer) && (
+          <aside className="flex w-[44mm] shrink-0 flex-col justify-between gap-4">
+            {qr ? (
+              <div className="text-center text-[7.5pt] leading-tight">
+                <div className="mx-auto h-[30mm] w-[30mm] [&>svg]:h-full [&>svg]:w-full" dangerouslySetInnerHTML={{ __html: qr.svg }} />
+                <div className="mt-1 font-bold">QR platba</div>
+                <div>Účet {formatAccount(qr.iban)}</div>
+                {qr.vs && <div>VS {qr.vs}</div>}
+              </div>
+            ) : (
+              <div />
+            )}
+            {sale.customer && (
+              <div className="pt-6 text-center">
+                <div className="border-t border-black pt-0.5 text-[7.5pt]">Razítko a podpis poskytovatele</div>
+              </div>
+            )}
+          </aside>
+        )}
+      </div>
+
+      <footer className="mt-3 border-t border-zinc-400 pt-1 text-[7pt] text-zinc-700">
         Evidence tržeb: provozovna {sale.idJednotky}, pokladna {sale.idPokl}
         {showPok(profile) &&
           (sale.eetStatus === "confirmed" && sale.pok ? (

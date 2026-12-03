@@ -32,8 +32,10 @@ body {
   :root {
     color-scheme: light;
   }
+  /* Receipts are printed on landscape A5 */
   @page {
-    margin: 15mm;
+    size: A5 landscape;
+    margin: 9mm 10mm;
   }
   body {
     background: white;
